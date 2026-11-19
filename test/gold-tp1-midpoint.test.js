@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { tp1HalfwayPrice, halfwayTp1Reached } from '../gold-tp1-midpoint.js';
 process.env.NODE_ENV='test';
 const { halfwayTp1NoticeEligible, halfwayTp1AlertMessage } = await import('../telegram-xau-bot-v2.js');
@@ -26,6 +28,8 @@ test('halfway alerts require fresh same-trade confirmed lifecycle and are not re
   assert.match(halfwayTp1AlertMessage(s),/50% TO TP1 REACHED/);
   assert.match(halfwayTp1AlertMessage(s),/لا يتم تعديل SL/);
   assert.equal(halfwayTp1NoticeEligible({...s,halfwayTp1AtMs:issued-1},issued,now),false);
+  assert.equal(halfwayTp1NoticeEligible({...s,halfwayTp1AtMs:now-30_000},now-31_000,now),false);
+  assert.equal(halfwayTp1NoticeEligible({...s,halfwayTp1Hit:undefined},issued,now),false);
   assert.equal(halfwayTp1NoticeEligible({...s,targetHits:[true,false,false,false]},issued,now),false);
   assert.equal(halfwayTp1NoticeEligible({...s,degraded:true},issued,now),false);
   assert.equal(halfwayTp1NoticeEligible({...s,quoteAgeMs:30000},issued,now),false);
@@ -37,8 +41,8 @@ test('halfway alerts require fresh same-trade confirmed lifecycle and are not re
 test('actual generated manager emits once at executable midpoint and preserves the plan',()=>{
  const url=new URL('../gold-site-signal-engine-v9.js',import.meta.url);
  let generated='';
- const generator=fs.readFileSync(url,'utf8').replace("import fs from 'node:fs';",'').replaceAll('import.meta.url',JSON.stringify(url.href)).replace(/await import\(`\$\{runtimeUrl.href\}\?v=\$\{Date.now\(\)\}`\);/,'');
- vm.runInNewContext(generator,{URL,fs:{readFileSync:fs.readFileSync,writeFileSync:(_url,value)=>{generated=value;}}});
+ const generator=fs.readFileSync(url,'utf8').replace("import fs from 'node:fs';",'').replaceAll('import.meta.url',JSON.stringify(url.href)).replace(/if\(process\.env\.GOLD_BUILD_ONLY!=='1'\) await import\(`\$\{runtimeUrl.href\}\?v=\$\{Date.now\(\)\}`\);/,'');
+ vm.runInNewContext(generator,{URL,process:{env:{GOLD_BUILD_ONLY:'1'}},fs:{readFileSync:fs.readFileSync,writeFileSync:(_url,value)=>{generated=value;}}});
  const manager=generated.slice(generated.indexOf('function manage(q,now){'),generated.indexOf('function maybeCreate('));
  for(const side of ['BUY','SELL']){
   const sign=side==='BUY'?1:-1;
@@ -55,17 +59,66 @@ test('actual generated manager emits once at executable midpoint and preserves t
  }
 });
 
-test('delivery retries failures, sends once per announced trade and rejects other trades',async()=>{
- const src=fs.readFileSync(new URL('../telegram-xau-bot-v2.js',import.meta.url),'utf8');
- const fn=src.slice(src.indexOf('async function sendHalfwayTp1('),src.indexOf('async function sendTargetHits('));
- const sent={above:true,key:'trade-a',announcedAtMs:1000,halfwayTp1:false};
- let calls=0,fail=true;
- const ctx={sent,tradeLock:{active:true},signalKey:s=>s.signalId,halfwayTp1NoticeEligible:()=>true,halfwayTp1AlertMessage:()=>'',withTradeId:t=>t,send:async()=>{calls++;if(fail)throw new Error('network failure');},console:{log:()=>{}}};
- vm.runInNewContext(fn+';this.deliver=sendHalfwayTp1;',ctx);
- assert.equal(await ctx.deliver({signalId:'trade-b'},2000),false);assert.equal(calls,0);
- await assert.rejects(ctx.deliver({signalId:'trade-a'},2000),/network failure/);assert.equal(sent.halfwayTp1,false);
- fail=false;assert.equal(await ctx.deliver({signalId:'trade-a'},2000),true);
- assert.equal(await ctx.deliver({signalId:'trade-a'},3000),false);assert.equal(calls,2);
- sent.halfwayTp1=false;sent.above=false;
- assert.equal(await ctx.deliver({signalId:'trade-a'},3000),false);assert.equal(calls,2);
+test('production bot deduplicates entry and midpoint across overlapping workers and restart',async t=>{
+ const directory=fs.mkdtempSync(join(tmpdir(),'xau-delivery-test-'));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ Object.assign(process.env,{
+  TELEGRAM_BOT_TOKEN:'mock',TELEGRAM_CHAT_ID:'mock',TELEGRAM_XAU_DELIVERY_DIR:directory,
+  TELEGRAM_XAU_DELIVERY_REDIS_URL:'',TELEGRAM_SEND_CONTROL_PATH:join(directory,'control'),
+  TELEGRAM_SESSION_LEVEL_ALERTS_ENABLED:'false',TELEGRAM_TRADE_SIGNALS_ENABLED:'true'
+ });
+ await import('../telegram-xau-bot-v3.js');
+ const runtime=new URL('../.runtime-telegram-xau-bot-v3.mjs',import.meta.url);
+ const first=await import(runtime.href+'?first'), second=await import(runtime.href+'?second');
+ const asia=Date.parse('2026-11-19T03:00:00Z');
+ let now=asia;
+ let signal;
+ let midpointFailure=false;
+ const messages=[];
+ t.mock.method(Date,'now',()=>now);
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  if(!url.startsWith('https://api.telegram.org/'))return {ok:true,json:async()=>signal};
+  if(!url.endsWith('/sendMessage'))return {ok:true,json:async()=>({ok:true})};
+  const {text}=JSON.parse(opts.body);
+  messages.push(text);
+  if(midpointFailure&&text.includes('50% TO TP1'))throw new Error('ambiguous Telegram timeout');
+  return {ok:true,json:async()=>({ok:true,result:{message_id:messages.length}})};
+ });
+ const makeSignal=(id,overrides={})=>({
+  signalId:id,side:'BUY',status:'ACTIVE',entered:true,triggered:true,confidence:90,
+  liveFeedFresh:true,quoteAgeMs:10,entry:4099,triggerPrice:4100,stopLoss:4088,target1:4125,
+  price:4100,bid:4099.9,ask:4100,issuedAtMs:asia-500,updatedAt:new Date(now).toISOString(),
+  halfwayTp1Hit:false,tradeState:{active:true,signalId:id,side:'BUY'},...overrides
+ });
+ const count=phrase=>messages.filter(message=>message.includes(phrase)).length;
+ signal=makeSignal('trade-a');
+ await Promise.all([first.tick(),second.tick()]);
+ assert.equal(count('ICT EXTERNAL SETUP CONFIRMED'),1);
+ now+=1500;
+ const midpoint={halfwayTp1Hit:true,halfwayTp1AtMs:now,halfwayTp1Price:4112.5,price:4112.5,bid:4112.5,ask:4112.6};
+ signal=makeSignal('other-trade',midpoint);
+ await first.tick();
+ assert.equal(count('50% TO TP1'),0);
+ signal=makeSignal('trade-a',midpoint);
+ await Promise.all([first.tick(),second.tick()]);
+ const restarted=await import(runtime.href+'?restarted');
+ await restarted.tick();
+ assert.equal(count('ICT EXTERNAL SETUP CONFIRMED'),1);
+ assert.equal(count('50% TO TP1'),1);
+ assert.match(messages.find(message=>message.includes('50% TO TP1')),/Entry: 4100\.000[\s\S]+4112\.500/);
+
+ const failureWorker=await import(runtime.href+'?failure');
+ signal=makeSignal('trade-b');
+ await failureWorker.tick();
+ now+=1500;
+ midpointFailure=true;
+ signal=makeSignal('trade-b',{...midpoint,halfwayTp1AtMs:now});
+ await failureWorker.tick();
+ assert.equal(count('50% TO TP1'),2);
+ await failureWorker.tick();
+ assert.equal(count('50% TO TP1'),2);
+ signal={...signal,tradeManagement:{action:'STOP',confirmed:true}};
+ await failureWorker.tick();
+ assert.equal(count('50% TO TP1'),2);
+ assert.equal(count('STOP / EXIT TRADE'),1);
 });

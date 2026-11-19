@@ -14,4 +14,3 @@ export function halfwayTp1Reached(side, entry, target1, executableExitPrice) {
   const halfway=e+(t-e)*0.5;
   return side==='BUY'?p>=halfway:p<=halfway;
 }
-

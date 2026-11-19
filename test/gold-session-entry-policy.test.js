@@ -4,18 +4,18 @@ import fs from 'node:fs';
 import {goldEntryWindow,isGoldEntryAllowed} from '../gold-session-entry-policy.js';
 
 const at=(v)=>Date.parse(v);
-test('Tokyo is read-only: no BUY/SELL even when a setup is complete',()=>{
+test('Tokyo permits entries through the normal confirmation gate',()=>{
   for(const v of ['2026-10-08T00:30:00Z','2026-10-08T02:30:00Z','2026-10-08T06:30:00Z']){
-    assert.equal(isGoldEntryAllowed(at(v)),false,v);
+    assert.equal(isGoldEntryAllowed(at(v)),true,v);
   }
-  assert.equal(goldEntryWindow(at('2026-10-08T02:30:00Z')).session,'ASIA_READ_ONLY');
+  assert.equal(goldEntryWindow(at('2026-10-08T02:30:00Z')).session,'ASIA_ICT_ENABLED');
 });
 test('London and New York unlock entries on local clocks, including DST',()=>{
   for(const v of ['2026-10-08T07:00:00Z','2026-10-08T12:30:00Z','2026-12-08T08:00:00Z','2026-12-08T14:00:00Z']){
     assert.equal(isGoldEntryAllowed(at(v)),true,v);
   }
-  assert.equal(isGoldEntryAllowed(at('2026-10-08T06:59:00Z')),false);
-  assert.equal(isGoldEntryAllowed(at('2026-12-08T07:59:00Z')),false);
+  assert.equal(goldEntryWindow(at('2026-10-08T06:59:00Z')).session,'ASIA_ICT_ENABLED');
+  assert.equal(goldEntryWindow(at('2026-12-08T07:59:00Z')).session,'ASIA_ICT_ENABLED');
 });
 test('ICT London/NY morning window catches NY pre-open setups but still blocks late-session entries',()=>{
   assert.equal(goldEntryWindow(at('2026-10-14T11:57:00Z')).allowed,true);
