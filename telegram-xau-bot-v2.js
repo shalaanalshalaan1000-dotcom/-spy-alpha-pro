@@ -3,11 +3,14 @@ import { sessionHuntMss } from './gold-liquidity-hunt.js';
 import { clockParts } from './runtime-memory-policy.js';
 import { telegramSendState, telegramSendingEnabled } from './telegram-send-control.js';
 import { goldEntryWindow } from './gold-session-entry-policy.js';
-import { tp1HalfwayPrice, halfwayTp1Reached } from './gold-trade-guardrails.js';
+import { createXauDeliveryStore } from './telegram-xau-delivery-store.js';
+import { tp1HalfwayPrice, halfwayTp1Reached } from './gold-tp1-midpoint.js';
 
 const AUTO_URL=process.env.TELEGRAM_SIGNAL_URL||'http://127.0.0.1:3002/api/auto-trade/signal?observe=1';
 const BOT_TOKEN=String(process.env.TELEGRAM_BOT_TOKEN||'').trim();
 const CHAT_ID=String(process.env.TELEGRAM_CHAT_ID||'').trim();
+const deliveryStore=createXauDeliveryStore();
+const MIDPOINT_MAX_AGE_MS=20_000;
 const POLL_MS=Math.max(1200,Number(process.env.TELEGRAM_POLL_MS||1500));
 const EDIT_MIN_MS=Math.max(3000,Number(process.env.TELEGRAM_EDIT_MIN_MS||5000));
 const RECENT_KEY_TTL_MS=Math.max(60_000,Number(process.env.TELEGRAM_RECENT_SIGNAL_TTL_MS||600_000));
@@ -75,7 +78,7 @@ function valid(v){const x=num(v);return x!=null&&x>0;}
 function n(v,d=3){return valid(v)?Number(v).toFixed(d):'—';}
 function money(v,d=2){return valid(v)?'$'+Number(v).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d}):'—';}
 function lotForRisk(entry,sl,riskUsd){const distance=Math.abs(Number(entry)-Number(sl));if(!(distance>0)||!(riskUsd>0))return null;const raw=riskUsd/(distance*XAU_CONTRACT_SIZE);if(!(raw>0))return null;const stepped=Math.floor((raw+1e-12)/XAU_LOT_STEP)*XAU_LOT_STEP;return stepped>=XAU_LOT_STEP?Number(stepped.toFixed(3)):0;}
-function lotSizingLines(entry,sl){const distance=Math.abs(Number(entry)-Number(sl));if(!(distance>0))return [];const safeLot=lotForRisk(entry,sl,XAU_SAFE_RISK_USD),suggestedLot=safeLot&&safeLot>0?safeLot:XAU_LOT_STEP,actualRisk=distance*XAU_CONTRACT_SIZE*suggestedLot,safePct=XAU_SAFE_RISK_USD/XAU_ACCOUNT_BALANCE_USD*100;return[`💼 الرصيد المرجعي: ${XAU_ACCOUNT_BALANCE_USD.toFixed(0)}`,`📏 مسافة الوقف الهيكلي: ${distance.toFixed(2)}`,`✅ اللوت المرجعي: ${suggestedLot.toFixed(2)} lot (هدف مخاطرة مرجعي ≈ ${XAU_SAFE_RISK_USD.toFixed(0)} / ${safePct.toFixed(1)}%)`,`📊 الخطر الفعلي عند هذا اللوت والوقف: ≈ ${actualRisk.toFixed(2)}`,'🛑 أقصى مسافة وقف للصفقات الجديدة $10 في سعر XAUUSD؛ المخاطرة النقدية تعتمد على اللوت.'];}
+function lotSizingLines(entry,sl){const distance=Math.abs(Number(entry)-Number(sl));if(!(distance>0))return [];const safeLot=lotForRisk(entry,sl,XAU_SAFE_RISK_USD),suggestedLot=safeLot&&safeLot>0?safeLot:XAU_LOT_STEP,actualRisk=distance*XAU_CONTRACT_SIZE*suggestedLot,safePct=XAU_SAFE_RISK_USD/XAU_ACCOUNT_BALANCE_USD*100;return[`💼 الرصيد المرجعي: ${XAU_ACCOUNT_BALANCE_USD.toFixed(0)}`,`📏 مسافة الوقف الهيكلي: ${distance.toFixed(2)}`,`✅ اللوت المرجعي: ${suggestedLot.toFixed(2)} lot (هدف مخاطرة مرجعي ≈ ${XAU_SAFE_RISK_USD.toFixed(0)} / ${safePct.toFixed(1)}%)`,`📊 الخطر الفعلي عند هذا اللوت والوقف: ≈ ${actualRisk.toFixed(2)}`,'ℹ️ لا يوجد سقف $10 مفروض على الصفقة؛ الوقف الهيكلي هو المرجع.'];}
 function sideOf(s){return ['BUY','SELL'].includes(s?.side)?s.side:null;}
 function confidenceOf(s){return Number(s?.signalConfidence??s?.confidence??0)||0;}
 function targetOf(s,i){return num(s?.[`target${i}`]);}
@@ -534,7 +537,11 @@ async function tg(method,body=null){
     signal:AbortSignal.timeout(8000)
   });
   const d=await r.json().catch(()=>({}));
-  if(!r.ok||d?.ok===false)throw new Error(`${method} ${r.status} ${d?.description||''}`.trim());
+  if(!r.ok||d?.ok!==true){
+    const error=new Error(`${method} ${r.status} ${d?.description||''}`.trim());
+    error.telegramRejected=d?.ok===false&&r.status>=400&&r.status<500;
+    throw error;
+  }
   return d;
 }
 async function send(text){
@@ -773,34 +780,71 @@ function halfwayTp1NoticeEligible(s, announcedAtMs, now=Date.now()) {
   if(!isConfirmedActive(s)||s?.degraded===true||s?.liveFeedFresh!==true)return false;
   const quoteAge=num(s?.quoteAgeMs),updatedAt=Date.parse(s?.updatedAt||'');
   if(quoteAge==null||quoteAge<0||quoteAge>20_000||!Number.isFinite(updatedAt)||updatedAt>now+5000||now-updatedAt>20_000)return false;
-  const side=sideOf(s),entry=entryOf(s),tp1=targetOf(s,1);
-  if(s?.tp1===true||s?.targetHits?.[0]===true||!valid(entry)||!valid(tp1))return false;
-  if(s?.halfwayTp1Hit===true) {
-    const hitAt=num(s?.halfwayTp1AtMs);
-    return hitAt!=null&&hitAt>=announcedAtMs&&hitAt<=now+5000;
-  }
-  if(s?.halfwayTp1Hit===false)return false;
-  // Backward compatibility with a pre-upgrade ACTIVE signal lacking checkpoint fields.
-  const exit=side==='BUY'?num(s?.bid)??num(s?.price):num(s?.ask)??num(s?.price);
-  return halfwayTp1Reached(side,entry,tp1,exit);
+  const entry=num(s?.triggerPrice)??num(s?.entry),tp1=targetOf(s,1);
+  const hitAt=num(s?.halfwayTp1AtMs),hitPrice=num(s?.halfwayTp1Price);
+  if(!valid(announcedAtMs)||s?.tp1===true||s?.targetHits?.[0]===true||s?.halfwayTp1Hit!==true)return false;
+  if(hitAt==null||hitAt<announcedAtMs||hitAt>now||now-hitAt>MIDPOINT_MAX_AGE_MS)return false;
+  // Older runtime snapshots did not store the executable price at the milestone.
+  const exit=sideOf(s)==='BUY'?num(s?.bid)??num(s?.price):num(s?.ask)??num(s?.price);
+  return halfwayTp1Reached(sideOf(s),entry,tp1,hitPrice??exit);
 }
 function halfwayTp1AlertMessage(s) {
   const entry=entryOf(s),tp1=targetOf(s,1),side=sideOf(s),mid=tp1HalfwayPrice(entry,tp1);
   const exit=side==='BUY'?num(s?.bid)??num(s?.price):num(s?.ask)??num(s?.price);
   return `🔔 XAUUSD — 50% TO TP1 REACHED / وصل نصف المسافة للهدف الأول
 📌 ${side} • Entry: ${n(entry)}
-📍 Midpoint: ${n(mid)} • Current: ${n(exit)}
+📍 Midpoint: ${n(mid)} • Crossed at: ${n(num(s?.halfwayTp1Price)??exit)}
 🎯 TP1: ${n(tp1)}
-🛡️ راجع تأمين الربح والوقف الهيكلي.
 ℹ️ تنبيه فقط: لا يتم تعديل SL أو إغلاق الصفقة تلقائيًا.`;
 }
 async function sendHalfwayTp1(s,now=Date.now()) {
-  if(!sent.above||sent.halfwayTp1||sent.exitAdvised||!tradeLock.active||sent.key!==signalKey(s))return false;
-  if(!halfwayTp1NoticeEligible(s,sent.announcedAtMs,now))return false;
-  await send(withTradeId(halfwayTp1AlertMessage(s),sent.key));
-  sent.halfwayTp1=true;
-  console.log(`[telegram-xau-confirmed] midpoint-to-TP1 alert sent key=${sent.key}`);
-  return true;
+  const key=signalKey(s);
+  if(!sent.above||sent.halfwayTp1||sent.exitAdvised||!tradeLock.active||tradeLock.key!==key||sent.key!==key)return false;
+  if(managementDecisionOf(s)?.action==='STOP'||!halfwayTp1NoticeEligible(s,sent.announcedAtMs,now))return false;
+  try {
+    if(!await deliveryStore.claim(CHAT_ID,key,'midpoint')){
+      sent.halfwayTp1=true;
+      return false;
+    }
+    try {
+      await send(withTradeId(halfwayTp1AlertMessage(s),key));
+    } catch(error) {
+      // A timeout can happen after Telegram accepted the request.
+      if(error.telegramRejected)await deliveryStore.release(CHAT_ID,key,'midpoint');
+      throw error;
+    }
+    sent.halfwayTp1=true;
+    console.log(`[telegram-xau-confirmed] midpoint-to-TP1 alert sent key=${key}`);
+    return true;
+  } catch(error) {
+    console.warn('[telegram-xau-confirmed] midpoint delivery',error.message);
+    return false;
+  }
+}
+
+function resumeAnnouncedTrade(s,receipt) {
+  setTradeLock(s,receipt.announcedAtMs);
+  sent.above=true;
+  sent.side=sideOf(s);
+  sent.key=signalKey(s);
+  sent.messageId=receipt.messageId;
+  sent.announcedAtMs=receipt.announcedAtMs;
+  sent.lastEditMs=receipt.announcedAtMs;
+}
+
+async function announceTrade(s,text) {
+  const key=signalKey(s);
+  if(!await deliveryStore.claim(CHAT_ID,key,'entry'))return null;
+  try {
+    const messageId=await send(text);
+    if(!messageId)throw new Error('Telegram entry receipt missing message_id');
+    const receipt={messageId,announcedAtMs:Date.now()};
+    await deliveryStore.complete(CHAT_ID,key,'entry',receipt);
+    return receipt;
+  } catch(error) {
+    if(error.telegramRejected)await deliveryStore.release(CHAT_ID,key,'entry');
+    throw error;
+  }
 }
 
 async function sendTargetHits(s,{includeTp4=true}={}){
@@ -885,11 +929,15 @@ async function tick(){
     }
 
     const active=isConfirmedActive(s),side=sideOf(s),confidence=confidenceOf(s),entry=entryOf(s),sl=stopOf(s),key=signalKey(s);
+    if(active&&!tradeLock.active){
+      const receipt=await deliveryStore.read(CHAT_ID,key,'entry');
+      if(receipt&&valid(receipt.messageId)&&valid(receipt.announcedAtMs))resumeAnnouncedTrade(s,receipt);
+    }
     const sameLockedTrade=tradeLock.active&&tradeLock.key===key;
     // A deployment/restart must not make Telegram miss a trade that the site has
     // already promoted to ACTIVE. Mirror recent confirmed lifecycle state, but do
     // not resurrect stale trades after the configured recent-signal window.
-    // Asian/off-session analysis must never become a fresh Telegram BUY/SELL.
+    // Outside the allowed session windows, analysis cannot become a fresh Telegram BUY/SELL.
     // Apply the session check both to the entry issue time and to delivery time.
     // Locked trades still receive TP/SL and STOP/CONTINUE management off-hours.
     const eligibleNewTrade=!tradeLock.active&&goldEntryWindow(now).allowed&&goldEntryWindow(issuedAtOf(s)??now).allowed&&mirrorWindowOpen(s,now)&&entryNoticeFresh(s,now)&&signalAfterSendEnable(s);
@@ -898,22 +946,12 @@ async function tick(){
     if(ok){
       const text=targetMessage(s);
       if(!tradeLock.active&&!sent.above&&!recentKeys.has(key)){
-        const messageId=await send(text);
-        setTradeLock(s,now);
-        sent.above=true;
-        sent.side=side;
-        sent.key=key;
-        sent.messageId=messageId;
+        const receipt=await announceTrade(s,text);
+        if(!receipt)return;
+        resumeAnnouncedTrade(s,receipt);
         sent.lastText=text;
-        sent.lastEditMs=now;
-        sent.announcedAtMs=now;
-        sent.targets=[false,false,false,false];
-  sent.halfwayTp1=false;
-        sent.managedStops=[false,false,false,false];
-        sent.managementKey=null;
-        sent.exitAdvised=false;
         recentKeys.set(key,now);
-        console.log(`[telegram-xau-confirmed] sent+locked ${side} ${Math.round(confidence)}% entry=${n(entry)} SL=${n(sl)} key=${key} msg=${messageId||'na'}`);
+        console.log(`[telegram-xau-confirmed] sent+locked ${side} ${Math.round(confidence)}% entry=${n(entry)} SL=${n(sl)} key=${key} msg=${receipt.messageId}`);
       }else if(sameLockedTrade&&sent.above&&sent.key===key&&sent.messageId&&text!==sent.lastText&&now-sent.lastEditMs>=EDIT_MIN_MS){
         await edit(sent.messageId,text);
         sent.lastText=text;
@@ -921,17 +959,17 @@ async function tick(){
         console.log(`[telegram-xau-confirmed] edited locked ${side} ${Math.round(confidence)}% key=${key} msg=${sent.messageId}`);
       }
       if(sameLockedTrade||tradeLock.key===key){
-        await sendHalfwayTp1(s,now);
-      await sendTargetHits(s);
+        await sendTargetHits(s);
         await sendTradeManagement(s);
+        await sendHalfwayTp1(s);
       }
       return;
     }
 
     if(sameLockedTrade&&sent.above){
-      await sendHalfwayTp1(s,now);
       await sendTargetHits(s);
       await sendTradeManagement(s);
+      await sendHalfwayTp1(s);
       return;
     }
     if(tradeLock.active&&active&&key!==tradeLock.key){
@@ -956,4 +994,4 @@ if(process.env.NODE_ENV!=='test'){
   (async function commands(){await botCommandLoop();})();
 }
 
-export {halfwayTp1NoticeEligible,halfwayTp1AlertMessage,targetMessage,canSendSignal,entryNoticeFresh,withTradeId,fiveMinuteCloseConfirmed,mirrorWindowOpen,terminalMatchesLock,lockAllowsSignal,signalKey,tpHitMessage,terminalMessage,tradeManagementMessage,tradeReview,evaluationMessage,assetEvaluationMessage,readBtcClosedTrades,sessionLevelSummaryMessage,sessionFinalMessage,sessionBreakMessage,sessionSweepMessage,sessionTradeTargets,sessionLiquidityTargets,sessionRetestMessage,sessionReversalSetupMessage,sessionIctReversalGate,sessionIctContinuationGate,sessionMomentumArm,sessionMomentumAcceptance,sessionExecutionWatchMessage,sessionEarlyExitMessage};
+export {tick,halfwayTp1NoticeEligible,halfwayTp1AlertMessage,targetMessage,canSendSignal,entryNoticeFresh,withTradeId,fiveMinuteCloseConfirmed,mirrorWindowOpen,terminalMatchesLock,lockAllowsSignal,signalKey,tpHitMessage,terminalMessage,tradeManagementMessage,tradeReview,evaluationMessage,assetEvaluationMessage,readBtcClosedTrades,sessionLevelSummaryMessage,sessionFinalMessage,sessionBreakMessage,sessionSweepMessage,sessionTradeTargets,sessionLiquidityTargets,sessionRetestMessage,sessionReversalSetupMessage,sessionIctReversalGate,sessionIctContinuationGate,sessionMomentumArm,sessionMomentumAcceptance,sessionExecutionWatchMessage,sessionEarlyExitMessage};

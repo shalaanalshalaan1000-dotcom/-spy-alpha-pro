@@ -1,4 +1,4 @@
-// XAUUSD new-entry policy: London/New York only; Asia and off-session are read-only.
+// XAUUSD new-entry policy: Tokyo/Asia, London and New York; outside those windows is read-only.
 // Confirmed positions remain managed even when new entries are blocked; weekends are closed.
 // All clocks use native market time zones so daylight saving is handled automatically.
 const WINDOWS=[
@@ -22,7 +22,8 @@ export function goldEntryWindow(at=Date.now()){
     }
   }
   const asia=tokyo.minute>=9*60&&tokyo.minute<18*60;
-  return {allowed:false,session:asia?'ASIA_READ_ONLY':'OFF_SESSION_READ_ONLY',reason:asia?'ASIA_READ_ONLY_NO_NEW_XAU_ENTRIES':'OFF_SESSION_READ_ONLY_NO_NEW_XAU_ENTRIES'};
+  if(asia)return {allowed:true,session:'ASIA_ICT_ENABLED',reason:'ASIA_SESSION_ALLOWED_IF_ICT_SETUP_CONFIRMED'};
+  return {allowed:false,session:'OFF_SESSION_READ_ONLY',reason:'OFF_SESSION_READ_ONLY_NO_NEW_XAU_ENTRIES'};
 }
 export const isGoldEntryAllowed=at=>goldEntryWindow(at).allowed;
 

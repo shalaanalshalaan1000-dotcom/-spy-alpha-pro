@@ -314,7 +314,7 @@ test('gold liquidity targets remain monotonic so valid candidates are not silent
 
 
 
-test('new XAU entries enforce a 10 USD/oz SL distance while cash risk remains lot-dependent',()=>{
+test('XAU stop stays behind the sweep while cash risk remains lot-dependent',()=>{
  const agentSource=fs.readFileSync(new URL('../gold-agent-orchestrator.js',import.meta.url),'utf8');
  const telegramSource=fs.readFileSync(new URL('../telegram-xau-bot-v2.js',import.meta.url),'utf8');
  const engineSource=fs.readFileSync(new URL('../gold-site-signal-engine-v9.js',import.meta.url),'utf8');
@@ -322,9 +322,9 @@ test('new XAU entries enforce a 10 USD/oz SL distance while cash risk remains lo
  assert.doesNotMatch(telegramSource,/XAU_MAX_RISK_USD/);
  assert.doesNotMatch(engineSource,/XAU_MAX_RISK_USD/);
  assert.match(agentSource,/hardDollarRiskCap: false/);
- assert.match(agentSource,/maxStopDistanceUsd: stopCheck.maxDistance/);
- assert.match(agentSource,/STOP_DISTANCE_EXCEEDS_10_USD/);
- assert.match(engineSource,/goldStopDistanceCheck\(p,sl\)/);
+ assert.match(agentSource,/maxStopDistanceUsd: null/);
+ assert.doesNotMatch(agentSource,/STOP_DISTANCE_EXCEEDS_10_USD/);
+ assert.match(engineSource,/side==='BUY'\?sl>=sweepExtreme:sl<=sweepExtreme/);
  assert.doesNotMatch(telegramSource,/أقصى لوت/);
- assert.match(telegramSource,/أقصى مسافة وقف للصفقات الجديدة \$10/);
+ assert.doesNotMatch(telegramSource,/أقصى مسافة وقف/);
 });

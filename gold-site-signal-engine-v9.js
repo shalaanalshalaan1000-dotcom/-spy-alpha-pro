@@ -403,12 +403,12 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
 // Apply final, deterministic guardrails after all legacy dynamic patches.
 // These checks never mutate the frozen ICT sweep/M1-MSS/M1-retest entry gate.
 {
-  source="import { goldStopDistanceCheck, goldSetupAuditScore, entryZoneAudit, tp1HalfwayPrice, halfwayTp1Reached } from './gold-trade-guardrails.js';\n"+source;
+  source="import { goldSetupAuditScore, entryZoneAudit } from './gold-trade-guardrails.js';\nimport { tp1HalfwayPrice, halfwayTp1Reached } from './gold-tp1-midpoint.js';\n"+source;
 
   const lotAnchor=" const lotSizing=goldLotSizing(p,sl);";
   if(source.split(lotAnchor).length!==2)throw new Error('XAU guardrail: final lot sizing anchor missing or duplicated');
   source=source.replace(lotAnchor,
-    " const stopGate=goldStopDistanceCheck(p,sl);\n if(!stopGate.allowed){state.lastEntryGuard={atMs:now,reason:stopGate.reason,side,price:round(p,3),stopLoss:round(sl,3),stopDistanceUsd:stopGate.distance,maxStopDistanceUsd:stopGate.maxDistance};return;}\n const entryZoneAuditResult=entryZoneAudit(p,lo,hi,sl);\n const setupAudit=goldSetupAuditScore({ict:m.ict||{},entry:p,stopLoss:sl,target1:tp1,entryLow:lo,entryHigh:hi,sessionAllowed:entryWindow.allowed});\n"+lotAnchor);
+    " const sweepExtreme=n((m.ict?.legSweep||m.ict?.sweep)?.extreme);\n if(sweepExtreme==null||(side==='BUY'?sl>=sweepExtreme:sl<=sweepExtreme)){state.lastEntryGuard={atMs:now,reason:'STOP_NOT_BEYOND_SWEEP',side,stopLoss:sl,sweepExtreme};return;}\n const entryZoneAuditResult=entryZoneAudit(p,lo,hi,sl);\n const setupAudit=goldSetupAuditScore({ict:m.ict||{},entry:p,stopLoss:sl,target1:tp1,entryLow:lo,entryHigh:hi,sessionAllowed:entryWindow.allowed});\n"+lotAnchor);
 
   const signalAnchor="entryConfirmation:coreRetestAccepted?'M1_MSS_RETEST_HOLD':'ENTRY_NOT_CONFIRMED',coreRetestAcceptance:coreRetestAcceptance||null,momentumAcceptance:momentumAcceptance||null,entry:p,entryLow:lo,entryHigh:hi,";
   if(!source.includes(signalAnchor))throw new Error('XAU guardrail: confirmed-signal metadata anchor missing');
@@ -423,11 +423,16 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
   const manageAnchor=" const targets=[s.target1,s.target2,s.target3,s.target4];";
   if(!source.includes(manageAnchor))throw new Error('XAU guardrail: active trade management anchor missing');
   source=source.replace(manageAnchor,
-    " const checkpointEntry=n(s.triggerPrice??s.entry);\n if(!s.halfwayTp1Hit&&halfwayTp1Reached(s.side,checkpointEntry,s.target1,p)){s.halfwayTp1Hit=true;s.halfwayTp1AtMs=now;s.halfwayTp1Price=round(p,3);s.halfwayTp1Level=tp1HalfwayPrice(checkpointEntry,s.target1);}\n"+manageAnchor);
+    " const checkpointEntry=n(s.triggerPrice??s.entry);\n if(!s.halfwayTp1Hit&&halfwayTp1Reached(s.side,checkpointEntry,s.target1,p)){s.halfwayTp1Hit=true;s.halfwayTp1AtMs=now;s.halfwayTp1Price=p;s.halfwayTp1Level=tp1HalfwayPrice(checkpointEntry,s.target1);}\n"+manageAnchor);
+
+  const persistAnchor=" manage(q,now);if(state.signal)persistActiveTradeState(now);";
+  if(source.split(persistAnchor).length!==2)throw new Error('XAU midpoint persistence anchor missing or duplicated');
+  source=source.replace(persistAnchor,
+    " const midpointAlreadyHit=state.signal?.halfwayTp1Hit===true;manage(q,now);if(state.signal)persistActiveTradeState(now,!midpointAlreadyHit&&state.signal.halfwayTp1Hit===true);");
 
   // Intentionally do NOT move SL or close a trade at the halfway milestone.
   source=source.replace("const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';",
-    "const BUILD='site-signal-noai-v74-midtp1-hardguards';");
+    "const BUILD='site-signal-noai-v75-midtp1-audit';");
 }
 
 fs.writeFileSync(runtimeUrl, source, 'utf8');
