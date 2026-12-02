@@ -13,6 +13,8 @@ on:
       - 'test/gold-agent-orchestrator.test.js'
       - 'gold-trade-audit.js'
       - 'test/gold-trade-audit.test.js'
+      - 'gold-trade-journal-store.js'
+      - 'test/gold-trade-journal-store.test.js'
       - 'test/gold-safety-regression.test.js'
       - 'test/gold-snr-advisory.test.js'
       - 'site-indicator-start.js'
@@ -79,7 +81,7 @@ jobs:
           node --check btc-telegram-bot.js
           node --check render-start.js
       - name: Validate XAU agent regression tests
-        run: node --test test/gold-agent-orchestrator.test.js test/gold-trade-audit.test.js test/gold-tp1-midpoint.test.js
+        run: node --test test/gold-agent-orchestrator.test.js test/gold-trade-audit.test.js test/gold-tp1-midpoint.test.js test/gold-trade-journal-store.test.js
       - name: Run regression tests
         run: npm test
       - name: Validate confluence module imports
