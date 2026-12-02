@@ -372,6 +372,35 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
   source=source.replace("const BUILD='site-signal-noai-v71-authoritative-trade-state';","const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';");
 }
 
+// Durable XAU journal: the mounted Render disk is configured via GOLD_TRADE_JOURNAL_PATH.
+{
+  source="import { readTradeJournal, writeTradeJournal } from './gold-trade-journal-store.js';\n"+source;
+  const utilAnchor="const n=v=>v!=null&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v))?Number(v):null;";
+  if(!source.includes(utilAnchor))throw new Error('trade journal persistence: utility anchor missing');
+  const persistenceFns=[
+    "const TRADE_JOURNAL_PATH=String(process.env.GOLD_TRADE_JOURNAL_PATH||'/tmp/xau-trade-journal.json').trim();",
+    "const TRADE_JOURNAL_PERSISTENT=TRADE_JOURNAL_PATH.startsWith('/var/data/');",
+    "let lastTradeJournalPersistAt=0;",
+    "function persistTradeJournal(now=Date.now(),force=false){if(!force&&now-lastTradeJournalPersistAt<2000)return true;try{const payload={version:'XAU_TRADE_JOURNAL_V1',savedAtMs:now,trades:state.trades,signal:state.signal,lastTerminal:state.lastTerminal,dailySignalDate:state.dailySignalDate,dailySignalCount:state.dailySignalCount,lastSignalAtMs:state.lastSignalAtMs};const r=writeTradeJournal(TRADE_JOURNAL_PATH,payload);if(!r.ok)throw new Error(r.error||'write failed');lastTradeJournalPersistAt=now;return true;}catch(e){console.error('[trade-journal-persist]',e?.message||e);return false;}}",
+    "function restoreTradeJournal(now=Date.now()){try{const r=readTradeJournal(TRADE_JOURNAL_PATH);if(!r.ok){if(!r.missing)console.error('[trade-journal-restore]',r.error||'read failed');return false;}const p=r.data;if(p?.version!=='XAU_TRADE_JOURNAL_V1'||!Array.isArray(p.trades))throw new Error('invalid journal schema');state.trades=p.trades.slice(-300);state.lastTerminal=p.lastTerminal||null;if(p.dailySignalDate)state.dailySignalDate=p.dailySignalDate;if(n(p.dailySignalCount)!=null)state.dailySignalCount=Math.max(state.dailySignalCount,n(p.dailySignalCount));if(n(p.lastSignalAtMs)!=null)state.lastSignalAtMs=Math.max(state.lastSignalAtMs,n(p.lastSignalAtMs));if(!state.signal&&p.signal)restoreActivePayload(p,'PERSISTENT_JOURNAL',now);console.log('[trade-journal-restore] restored '+state.trades.length+' records; active='+Boolean(state.signal));return true;}catch(e){console.error('[trade-journal-restore]',e?.message||e);return false;}}"
+  ].join("\n");
+  source=source.replace(utilAnchor,persistenceFns+"\n"+utilAnchor);
+  const closeAnchor="state.trades.push({...state.lastTerminal,status:'CLOSED'});state.trades=state.trades.slice(-300);state.signal=null;";
+  if(!source.includes(closeAnchor))throw new Error('trade journal persistence: close anchor missing');
+  source=source.replace(closeAnchor,closeAnchor+"persistTradeJournal(now,true);");
+  const manageAnchor="manage(q,now);if(state.signal)persistActiveTradeState(now);";
+  if(!source.includes(manageAnchor))throw new Error('trade journal persistence: manage anchor missing');
+  source=source.replace(manageAnchor,manageAnchor+"persistTradeJournal(now);");
+  const createAnchor="state.trades.push({...state.signal,status:'SIGNAL'});state.trades=state.trades.slice(-300);state.dailySignalCount+=1;state.lastSignalAtMs=now;state.candidateLock=null;state.candidateLockBucket=null;";
+  if(!source.includes(createAnchor))throw new Error('trade journal persistence: create anchor missing');
+  source=source.replace(createAnchor,createAnchor+"persistTradeJournal(now,true);");
+  const bootAnchor="async function bootGoldEngine(){restoreLocalActiveTradeState();if(!state.signal)await recoverPreviousDeployment();";
+  if(!source.includes(bootAnchor))throw new Error('trade journal persistence: boot anchor missing');
+  source=source.replace(bootAnchor,"async function bootGoldEngine(){restoreTradeJournal();if(!state.signal)restoreLocalActiveTradeState();if(!state.signal)await recoverPreviousDeployment();if(!TRADE_JOURNAL_PERSISTENT)console.warn('[trade-journal] ephemeral storage active; set GOLD_TRADE_JOURNAL_PATH=/var/data/xau-trade-journal.json after attaching a Render disk');");
+  const healthAnchor="m1IctExecutionGateRequired:true,m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD'";
+  if(!source.includes(healthAnchor))throw new Error('trade journal persistence: health anchor missing');
+  source=source.replace(healthAnchor,healthAnchor+",tradeJournalPersistent:TRADE_JOURNAL_PERSISTENT");
+}
 // marketClock runs for every retained M15 bar. Reuse its native formatter.
 {
   const allocation="new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date(ms))";
@@ -409,7 +438,7 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
   const auditedJournal=[
     'function journal(){',
     ' const summary=summarizeTrades(state.trades);',
-    " return{trades:state.trades,closed:summary.total,wins:summary.wins,losses:summary.losses,breakeven:summary.breakeven,protectedExits:state.trades.filter(x=>x.status==='CLOSED'&&x.outcome==='MANAGED_STOP').length,winRate:summary.total?round(summary.winRate,1):null,netR:round(summary.netR,2),avgR:summary.avgR==null?null:round(summary.avgR,2),rVerified:summary.verifiedCount,rUnverified:summary.unverifiedCount,rMismatchCount:summary.rMismatchCount,resultMismatchCount:summary.resultMismatchCount,build:BUILD};",
+    " return{trades:state.trades,closed:summary.total,wins:summary.wins,losses:summary.losses,breakeven:summary.breakeven,protectedExits:state.trades.filter(x=>x.status==='CLOSED'&&x.outcome==='MANAGED_STOP').length,winRate:summary.total?round(summary.winRate,1):null,netR:round(summary.netR,2),avgR:summary.avgR==null?null:round(summary.avgR,2),rVerified:summary.verifiedCount,rUnverified:summary.unverifiedCount,rMismatchCount:summary.rMismatchCount,resultMismatchCount:summary.resultMismatchCount,persistenceEnabled:TRADE_JOURNAL_PERSISTENT,lastPersistAtMs:lastTradeJournalPersistAt,build:BUILD};",
     '}',
     ''
   ].join('\n');
