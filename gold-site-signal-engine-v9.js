@@ -426,5 +426,11 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
   if(!source.includes(initialAnchor))throw new Error('MFE audit: initial extrema anchor missing');
   source=source.replace(initialAnchor,"managementStage:0,managementEventId:0,lastManagementEvent:null,bestPrice:p,worstPrice:p,");
 }
+// Expose the actual M1 ICT execution gate separately from the legacy oneMinuteConfirmed flag.
+{
+  const healthAnchor="require1mConfirm:REQUIRE_1M_CONFIRM,lastEntryGuard:state.lastEntryGuard";
+  if(!source.includes(healthAnchor))throw new Error('M1 health metadata anchor missing');
+  source=source.replace(healthAnchor,"require1mConfirm:REQUIRE_1M_CONFIRM,m1IctExecutionGateRequired:true,m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',lastEntryGuard:state.lastEntryGuard");
+}
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);
