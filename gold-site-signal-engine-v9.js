@@ -400,6 +400,22 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
  source=source.replace(modelPayload,"const base={...model,goldLiquidity:assessGoldLiquidity({samples:state.samples,now,quote:q}),timeframeCandles:{M1:completedTimeframeBars(60000,now).slice(-240),M5:completedTimeframeBars(300000,now).slice(-120),M15:completedTimeframeBars(900000,now).slice(-80),M30:completedTimeframeBars(1800000,now).slice(-64),H1:completedTimeframeBars(3600000,now).slice(-48),H4:completedTimeframeBars(14400000,now).slice(-24)},source:'GOLD_ALPHA_SITE'");
 }
 
+// Use the same exit-derived trade audit for the site journal API and Telegram evaluation.
+{
+  source="import { summarizeTrades } from './gold-trade-audit.js';\n"+source;
+  const journalStart=source.indexOf('function journal(){');
+  const journalEnd=source.indexOf('const server=http.createServer',journalStart);
+  if(journalStart<0||journalEnd<0)throw new Error('XAU journal audit function anchors missing');
+  const auditedJournal=[
+    'function journal(){',
+    ' const summary=summarizeTrades(state.trades);',
+    " return{trades:state.trades,closed:summary.total,wins:summary.wins,losses:summary.losses,breakeven:summary.breakeven,protectedExits:state.trades.filter(x=>x.status==='CLOSED'&&x.outcome==='MANAGED_STOP').length,winRate:summary.total?round(summary.winRate,1):null,netR:round(summary.netR,2),avgR:summary.avgR==null?null:round(summary.avgR,2),rVerified:summary.verifiedCount,rUnverified:summary.unverifiedCount,rMismatchCount:summary.rMismatchCount,resultMismatchCount:summary.resultMismatchCount,build:BUILD};",
+    '}',
+    ''
+  ].join('\n');
+  source=source.slice(0,journalStart)+auditedJournal+source.slice(journalEnd);
+  source=source.replace("1m confirmation \${REQUIRE_1M_CONFIRM?'required':'optional'};","legacy oneMinuteConfirmed flag \${REQUIRE_1M_CONFIRM?'required':'advisory'}; core M1 ICT execution gate required;");
+}
 // Persist both the midpoint and early favorable-excursion milestones on the authoritative active signal.
 {
   source="import { tp1HalfwayPrice, halfwayTp1Reached } from './gold-tp1-midpoint.js';\n"+source;
