@@ -412,7 +412,7 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
     " return{trades:state.trades,closed:summary.total,wins:summary.wins,losses:summary.losses,breakeven:summary.breakeven,protectedExits:state.trades.filter(x=>x.status==='CLOSED'&&x.outcome==='MANAGED_STOP').length,winRate:summary.total?round(summary.winRate,1):null,netR:round(summary.netR,2),avgR:summary.avgR==null?null:round(summary.avgR,2),rVerified:summary.verifiedCount,rUnverified:summary.unverifiedCount,rMismatchCount:summary.rMismatchCount,resultMismatchCount:summary.resultMismatchCount,build:BUILD};",
     '}',
     ''
-  ].join('\\n');
+  ].join('\n');
   source=source.slice(0,journalStart)+auditedJournal+source.slice(journalEnd);
   source=source.replace("1m confirmation \${REQUIRE_1M_CONFIRM?'required':'optional'};","legacy oneMinuteConfirmed flag \${REQUIRE_1M_CONFIRM?'required':'advisory'}; core M1 ICT execution gate required;");
 }
