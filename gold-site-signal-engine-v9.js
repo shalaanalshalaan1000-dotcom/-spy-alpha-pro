@@ -419,9 +419,9 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
 
 // Track the worst executable quote so MAE is measured from the same live feed as MFE.
 {
-  const stopAnchor="const p=exitPx(s.side,q);\\n  if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});";
+  const stopAnchor="const p=exitPx(s.side,q);\n  if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});";
   if(!source.includes(stopAnchor))throw new Error('MFE audit: stop/quote anchor missing');
-  source=source.replace(stopAnchor,"const p=exitPx(s.side,q);\\n  if(s.side==='BUY')s.worstPrice=Math.min(n(s.worstPrice)??p,p);else s.worstPrice=Math.max(n(s.worstPrice)??p,p);\\n  if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});");
+  source=source.replace(stopAnchor,"const p=exitPx(s.side,q);\n  if(s.side==='BUY')s.worstPrice=Math.min(n(s.worstPrice)??p,p);else s.worstPrice=Math.max(n(s.worstPrice)??p,p);\n  if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});");
   const initialAnchor="managementStage:0,managementEventId:0,lastManagementEvent:null,bestPrice:p,";
   if(!source.includes(initialAnchor))throw new Error('MFE audit: initial extrema anchor missing');
   source=source.replace(initialAnchor,"managementStage:0,managementEventId:0,lastManagementEvent:null,bestPrice:p,worstPrice:p,");
