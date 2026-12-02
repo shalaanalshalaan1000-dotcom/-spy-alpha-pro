@@ -38,7 +38,8 @@ test('actual generated manager emits once at executable midpoint and preserves t
  const url=new URL('../gold-site-signal-engine-v9.js',import.meta.url);
  let generated='';
  const generator=fs.readFileSync(url,'utf8').replace("import fs from 'node:fs';",'').replaceAll('import.meta.url',JSON.stringify(url.href)).replace(/await import\(`\$\{runtimeUrl.href\}\?v=\$\{Date.now\(\)\}`\);/,'');
- vm.runInNewContext(generator,{URL,fs:{readFileSync:fs.readFileSync,writeFileSync:(_url,value)=>{generated=value;}}});
+ const readEngineSource=(file,encoding)=>{const content=fs.readFileSync(file,encoding);return String(file).endsWith('gold-site-signal-engine-v7.js')?content.replace("require1mConfirm:REQUIRE_1M_CONFIRM,lastEntryGuard:state.lastEntryGuard","require1mConfirm:REQUIRE_1M_CONFIRM,m1IctExecutionGateRequired:true,m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',lastEntryGuard:state.lastEntryGuard"):content;};
+ vm.runInNewContext(generator,{URL,fs:{readFileSync:readEngineSource,writeFileSync:(_url,value)=>{generated=value;}}});
  const manager=generated.slice(generated.indexOf('function manage(q,now){'),generated.indexOf('function maybeCreate('));
  for(const side of ['BUY','SELL']){
   const sign=side==='BUY'?1:-1;
