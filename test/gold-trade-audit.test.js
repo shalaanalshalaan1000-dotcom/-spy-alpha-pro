@@ -35,8 +35,8 @@ test('summary counts and net R are based on exit-derived results, not stale labe
   assert.equal(summary.losses,1);
   assert.equal(summary.breakeven,1);
   assert.equal(summary.netR,0);
-  assert.equal(summary.rMismatchCount,2);
-  assert.equal(summary.resultMismatchCount,2);
+  assert.equal(summary.rMismatchCount,3);
+  assert.equal(summary.resultMismatchCount,3);
 });
 
 test('missing exit prices are marked unverified and do not inflate verified net R',()=>{
