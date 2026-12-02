@@ -373,6 +373,7 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
 }
 
 // Durable XAU journal: the mounted Render disk is configured via GOLD_TRADE_JOURNAL_PATH.
+// The journal file is written atomically and restored before any active-trade handoff.
 {
   source="import { readTradeJournal, writeTradeJournal } from './gold-trade-journal-store.js';\n"+source;
   const utilAnchor="const n=v=>v!=null&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v))?Number(v):null;";
