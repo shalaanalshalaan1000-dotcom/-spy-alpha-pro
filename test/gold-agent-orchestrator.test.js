@@ -320,7 +320,7 @@ test('daily opportunity agent prefers 1-3 qualified setups but has no hard cap',
 });
 
 
-test('trade manager requires ICT/M5 structure for CONTINUE and structure flip for early STOP', () => {
+test('trade manager requires ICT/M1 structure for CONTINUE and structure flip for early STOP', () => {
   configure();
   process.env.AGENT_EXECUTION_ENABLED='false';
   process.env.GOLD_TRADE_MANAGEMENT_MIN_CONFIDENCE='82';
@@ -346,7 +346,7 @@ test('trade manager requires ICT/M5 structure for CONTINUE and structure flip fo
     signalId:'agent-test-missing-structure',
     reason:'live model only',
     ict:{},
-    multiTimeframe:{...aligned.multiTimeframe,reads:{...aligned.multiTimeframe.reads,M5:{side:'BUY'}}}
+    multiTimeframe:{...aligned.multiTimeframe,reads:{...aligned.multiTimeframe.reads,M1:{side:'BUY'}}}
   };
   resetGoldAgentMemory();
   stack=orchestrateGoldAgents(missingStructure,t+6000);
@@ -360,15 +360,15 @@ test('trade manager requires ICT/M5 structure for CONTINUE and structure flip fo
   assert.equal(stack.agents.tradeManager.managementDecision.action,'HOLD_PLAN');
   assert.equal(stack.agents.tradeManager.managementDecision.candidateAction,'HOLD_PLAN');
 
-  const oppositeWithoutM5Flip={...aligned,liveModelAction:'SELL',liveModelConfidence:91};
+  const oppositeWithoutM1Flip={...aligned,liveModelAction:'SELL',liveModelConfidence:91};
   resetGoldAgentMemory();
   stack=orchestrateGoldAgents(oppositeWithoutM5Flip,t+8000);
   assert.equal(stack.agents.tradeManager.managementDecision.action,'HOLD_PLAN');
   assert.equal(stack.agents.tradeManager.managementDecision.candidateAction,'HOLD_PLAN');
 
   const opposite={
-    ...oppositeWithoutM5Flip,
-    multiTimeframe:{...aligned.multiTimeframe,reads:{...aligned.multiTimeframe.reads,M5:{side:'SELL'}}}
+    ...oppositeWithoutM1Flip,
+    multiTimeframe:{...aligned.multiTimeframe,reads:{...aligned.multiTimeframe.reads,M1:{side:'SELL'}}}
   };
   resetGoldAgentMemory();
   stack=orchestrateGoldAgents(opposite,t+9000);
