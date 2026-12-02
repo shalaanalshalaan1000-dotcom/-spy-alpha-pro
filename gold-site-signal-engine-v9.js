@@ -403,12 +403,18 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
 // Persist the midpoint milestone on the authoritative active signal.
 {
   source="import { tp1HalfwayPrice, halfwayTp1Reached } from './gold-tp1-midpoint.js';\n"+source;
-  const creation="issuedAt:iso(now),issuedAtMs:now,targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],";
-  const manage=" const targets=[s.target1,s.target2,s.target3,s.target4];";
+  const creation="issuedAt:iso(now),issuedAtMs:now,profitProtection08RHit:false,profitProtection08RAtMs:null,profitProtection08RPrice:null,targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],";
+  const manage=" const checkpointEntry=n(s.triggerPrice??s.entry);
+ const checkpointStop=n(s.originalStopLoss??s.stopLoss);
+ const checkpointRisk=checkpointEntry!=null&&checkpointStop!=null?Math.abs(checkpointEntry-checkpointStop):0;
+ const checkpointBest=n(s.bestPrice);
+ const checkpointMfe=checkpointRisk>0&&checkpointBest!=null?(s.side==='BUY'?checkpointBest-checkpointEntry:checkpointEntry-checkpointBest)/checkpointRisk:null;
+ if(!s.profitProtection08RHit&&checkpointMfe!=null&&checkpointMfe>=.8){s.profitProtection08RHit=true;s.profitProtection08RAtMs=now;s.profitProtection08RPrice=checkpointBest;}
+ const targets=[s.target1,s.target2,s.target3,s.target4];";
   if(source.split(creation).length!==2||source.split(manage).length!==2)throw new Error('XAU midpoint runtime anchors missing or duplicated');
   source=source.replace(creation,"issuedAt:iso(now),issuedAtMs:now,halfwayTp1Hit:false,halfwayTp1AtMs:null,halfwayTp1Level:tp1HalfwayPrice(p,tp1),targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],");
   source=source.replace(manage," const checkpointEntry=n(s.triggerPrice??s.entry);\n if(!s.halfwayTp1Hit&&halfwayTp1Reached(s.side,checkpointEntry,s.target1,p)){s.halfwayTp1Hit=true;s.halfwayTp1AtMs=now;s.halfwayTp1Level=tp1HalfwayPrice(checkpointEntry,s.target1);}\n"+manage);
-  source=source.replace("const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';","const BUILD='site-signal-noai-v74-tp1-midpoint';");
+  source=source.replace("const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';","const BUILD='site-signal-noai-v75-mfe-protection-audit';");
 }
 
 fs.writeFileSync(runtimeUrl, source, 'utf8');
