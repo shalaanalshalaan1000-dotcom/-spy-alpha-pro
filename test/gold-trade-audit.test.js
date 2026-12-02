@@ -6,6 +6,7 @@ import fs from 'node:fs';
 test('production XAU engine records +0.8R milestone and worst excursion without moving SL',()=>{
   const source=fs.readFileSync(new URL('../gold-site-signal-engine-v9.js',import.meta.url),'utf8');
   assert.match(source,/profitProtection08RHit:false/);
+  assert.match(source,/source\.replace\(creation,\"issuedAt:iso\(now\),issuedAtMs:now,profitProtection08RHit:false/);
   assert.match(source,/checkpointMfe>=\.8/);
   assert.match(source,/worstPrice:p/);
   assert.match(source,/s\.worstPrice=Math\.min/);
