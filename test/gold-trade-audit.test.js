@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { auditTrade, summarizeTrades } from '../gold-trade-audit.js';
+import fs from 'node:fs';
+
+test('production XAU engine records +0.8R milestone and worst excursion without moving SL',()=>{
+  const source=fs.readFileSync(new URL('../gold-site-signal-engine-v9.js',import.meta.url),'utf8');
+  assert.match(source,/profitProtection08RHit:false/);
+  assert.match(source,/checkpointMfe>=\.8/);
+  assert.match(source,/worstPrice:p/);
+  assert.match(source,/s\.worstPrice=Math\.min/);
+  assert.match(source,/s\.worstPrice=Math\.max/);
+});
+
+test('Telegram +0.8R alert is advisory and follows TP/management notifications',()=>{
+  const source=fs.readFileSync(new URL('../telegram-xau-bot-v2.js',import.meta.url),'utf8');
+  assert.match(source,/\+0\.8R FAVORABLE MOVE/);
+  assert.match(source,/لا يغيّر SL أو يغلق الصفقة تلقائيًا/);
+  assert.match(source,/await sendTargetHits\(s\);\s*await sendTradeManagement\(s\);\s*await sendProfitProtection08R\(s,now\);/);
+});
+
 
 test('exit-derived R overrides a corrupted stored R and flags the discrepancy',()=>{
   const trade={status:'CLOSED',side:'SELL',entry:100,triggerPrice:100,originalStopLoss:105,
@@ -26,8 +44,8 @@ test('MFE and MAE use direction-aware movement for BUY and SELL',()=>{
 
 test('summary counts and net R are based on exit-derived results, not stale labels',()=>{
   const summary=summarizeTrades([
-    {status:'CLOSED',side:'BUY',entry:100,originalStopLoss:95,exitPrice:105,result:'LOSS',realizedR:-1},
-    {status:'CLOSED',side:'SELL',entry:100,originalStopLoss:105,exitPrice:95,result:'LOSS',realizedR:1},
+    {status:'CLOSED',side:'BUY',entry:100,originalStopLoss:95,exitPrice:95,result:'WIN',realizedR:1},
+    {status:'CLOSED',side:'SELL',entry:100,originalStopLoss:105,exitPrice:95,result:'LOSS',realizedR:-1},
     {status:'CLOSED',side:'BUY',entry:100,originalStopLoss:95,exitPrice:100,result:'WIN',realizedR:1}
   ]);
   assert.equal(summary.total,3);
