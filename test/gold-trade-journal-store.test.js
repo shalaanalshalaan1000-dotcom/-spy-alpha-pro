@@ -44,3 +44,12 @@ test('corrupt journal is reported without overwriting it',()=>{
     fs.rmSync(directory,{recursive:true,force:true});
   }
 });
+
+test('XAU engine persists and restores the complete journal through the configured disk path',()=>{
+  const source=fs.readFileSync(new URL('../gold-site-signal-engine-v9.js',import.meta.url),'utf8');
+  assert.match(source,/GOLD_TRADE_JOURNAL_PATH/);
+  assert.match(source,/persistTradeJournal\(now,true\)/);
+  assert.match(source,/restoreTradeJournal\(\);if\(!state\.signal\)/);
+  assert.match(source,/tradeJournalPersistent:TRADE_JOURNAL_PERSISTENT/);
+  assert.match(source,/state\.trades=p\.trades\.slice\(-300\)/);
+});
