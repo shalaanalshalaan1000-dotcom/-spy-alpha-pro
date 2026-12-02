@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { auditTrade, summarizeTrades } from './gold-trade-audit.js';
 import { sessionHuntMss } from './gold-liquidity-hunt.js';
 import { clockParts } from './runtime-memory-policy.js';
 import { telegramSendState, telegramSendingEnabled } from './telegram-send-control.js';
@@ -585,39 +586,38 @@ function targetHitsCount(t){
   let hits=0;for(let i=1;i<=4;i++)if(t?.[`tp${i}`]===true)hits++;return hits;
 }
 function tradeReview(t){
-  const side=sideOf(t)||String(t?.side||'—'),entry=entryOf(t),exit=num(t?.exitPrice),initialStop=num(t?.originalStopLoss)??num(t?.stopLoss);
-  const risk=entry!=null&&initialStop!=null?Math.abs(entry-initialStop):null;
-  const tp1=targetOf(t,1);
-  const rr=risk&&risk>0&&tp1!=null?(side==='BUY'?(tp1-entry)/risk:(entry-tp1)/risk):num(t?.liveTp1R);
-  const realizedR=num(t?.realizedR)??(risk&&risk>0?directionalMove(side,entry,exit)/risk:null);
-  const mfe=risk&&risk>0?directionalMove(side,entry,num(t?.bestPrice))/risk:null;
-  const conf=confidenceOf(t),hits=targetHitsCount(t),outcome=String(t?.outcome||'—'),result=String(t?.result||'—').toUpperCase();
+  const audit=auditTrade(t),{side,entry,exit,risk,rr,realizedR,mfeR,maeR,hits,outcome,result}=audit;
+  const conf=Number(audit.confidence)||0;
   let score=50;
   score+=conf>=80?8:conf>=70?5:conf>=65?3:-5;
   if(rr!=null)score+=rr>=1.25?12:rr>=.8?7:rr>=.5?3:-10;
   score+=result==='WIN'?15:result==='BREAKEVEN'?5:result==='LOSS'?-12:0;
   score+=Math.min(12,hits*4);
+  if(mfeR!=null&&mfeR>=1)score+=5;
   if(outcome==='MANAGED_STOP')score+=8;
-  if(mfe!=null&&mfe>=1)score+=5;
   score=Math.max(0,Math.min(100,Math.round(score)));
   const label=score>=80?'ممتاز':score>=70?'جيد':score>=60?'مقبول':'ضعيف';
   const notes=[];
-  if(rr!=null&&rr<.5)notes.push('العائد إلى TP1 كان ضيقًا مقارنة بالوقف');
-  if(result==='LOSS'&&mfe!=null&&mfe<.35)notes.push('الحركة لم تمتد لصالح الصفقة؛ التوقيت/الاتجاه يحتاج مراجعة');
-  else if(result==='LOSS'&&mfe!=null&&mfe>=.8)notes.push('الصفقة تحركت جيدًا ثم انعكست؛ راجع تأمين الربح وإدارة الوقف');
-  if(outcome==='MANAGED_STOP')notes.push('إدارة الوقف حمت الصفقة بعد تحقيق هدف');
-  if(result==='WIN'&&hits>0)notes.push(`تحققت ${hits} أهداف قبل الإغلاق`);
-  if(!notes.length)notes.push(result==='WIN'?'تنفيذ متماسك وفق بيانات الصفقة المسجلة':'لا توجد بيانات كافية لتحديد سبب واحد للفشل');
-  return {side,entry,exit,risk,rr,realizedR,mfe,conf,hits,outcome,result,score,label,notes};
+  if(rr!=null&&rr>6)notes.push('TP1 بعيد جدًا ('+rr.toFixed(2)+'R)؛ راجع قابلية الوصول إلى السيولة المستهدفة');
+  else if(rr!=null&&rr<.5)notes.push('العائد إلى TP1 ضيق مقارنة بالوقف');
+  if(result==='LOSS'&&mfeR!=null&&mfeR<.35)notes.push('لم تحقق الصفقة امتدادًا إيجابيًا ذا معنى؛ راجع توقيت/اتجاه الدخول');
+  else if(result==='LOSS'&&mfeR!=null&&mfeR>=.8&&hits===0)notes.push('وصلت الحركة العائمة إلى '+mfeR.toFixed(2)+'R دون TP1 ثم انعكست؛ راجع حماية الربح المبكرة');
+  if(outcome==='MANAGED_STOP')notes.push('إدارة الوقف أغلقت الصفقة بعد تحركها');
+  if(audit.rMismatch)notes.push('تحذير سجل: Realized R المخزن لا يطابق R المحسوب من Exit والوقف الأولي');
+  if(audit.resultMismatch)notes.push('تحذير سجل: تصنيف WIN/LOSS لا يطابق نتيجة Exit المحسوبة');
+  if(!notes.length)notes.push(result==='WIN'?'تنفيذ إيجابي وفق سعر الخروج والوقف الأولي':'لا توجد بيانات كافية لتحديد سبب واحد للفشل');
+  return {...audit,score,label,notes};
 }
 function reviewLine(t,index){
   const r=tradeReview(t);
   const when=t?.closedAt?new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(t.closedAt)):'—';
   const rr=r.rr==null?'—':r.rr.toFixed(2)+'R';
   const real=r.realizedR==null?'—':(r.realizedR>0?'+':'')+r.realizedR.toFixed(2)+'R';
-  return `${index+1}) ${r.side} • ${r.result} • ${r.score}/100 (${r.label})
+  const mfe=r.mfeR==null?'—':(r.mfeR>0?'+':'')+r.mfeR.toFixed(2)+'R';
+  const mae=r.maeR==null?'—':r.maeR.toFixed(2)+'R';
+  return `${index+1}) ${r.side} • ${r.result} • Review ${r.score}/100 (${r.label})
 🕒 ${when} | Entry ${n(r.entry)} → Exit ${n(r.exit)}
-📐 TP1 RR: ${rr} | Realized: ${real} | TP hits: ${r.hits}
+📐 TP1 RR: ${rr} | Verified R: ${real} | MFE: ${mfe} | MAE: ${mae} | TP hits: ${r.hits}
 🔎 ${r.notes.join(' • ')}`;
 }
 async function fetchJournal(){
@@ -628,25 +628,28 @@ async function fetchJournal(){
   return d;
 }
 function assetEvaluationMessage(assetLabel,trades,emptyNote='لا توجد صفقات مغلقة مسجلة حتى الآن.'){
-  const closed=(Array.isArray(trades)?trades:[]).filter(t=>String(t?.status||'').toUpperCase()==='CLOSED').sort((a,b)=>Number(b?.closedAtMs||Date.parse(b?.closedAt)||0)-Number(a?.closedAtMs||Date.parse(a?.closedAt)||0));
+  const closed=(Array.isArray(trades)?trades:[]).filter(t=>String(t?.status||'').toUpperCase()==='CLOSED')
+    .sort((a,b)=>Number(b?.closedAtMs||Date.parse(b?.closedAt)||0)-Number(a?.closedAtMs||Date.parse(a?.closedAt)||0));
   if(!closed.length)return `📊 ${assetLabel} — تقييم الصفقات المنتهية\n\n${emptyNote}`;
-  const wins=closed.filter(t=>String(t?.result||'').toUpperCase()==='WIN').length;
-  const losses=closed.filter(t=>String(t?.result||'').toUpperCase()==='LOSS').length;
-  const be=closed.filter(t=>String(t?.result||'').toUpperCase()==='BREAKEVEN').length;
-  const rs=closed.map(t=>num(t?.realizedR)).filter(v=>v!=null);
-  const netR=rs.reduce((a,b)=>a+b,0),avgR=rs.length?netR/rs.length:null;
-  const winRate=closed.length?wins/closed.length*100:0;
+  const summary=summarizeTrades(closed);
   const recent=closed.slice(0,3);
+  const warnings=summary.rMismatchCount||summary.resultMismatchCount
+    ? `\n⚠️ تدقيق السجل: R mismatches ${summary.rMismatchCount} • Result mismatches ${summary.resultMismatchCount}`
+    : '';
+  const unverified=summary.unverifiedCount
+    ? `\n⚠️ صفقات بلا Exit/SL كافٍ للتحقق من R: ${summary.unverifiedCount}`
+    : '';
   return `📊 ${assetLabel} — تقييم الصفقات المنتهية
-عدد الصفقات: ${closed.length}
-✅ فوز: ${wins} | ❌ خسارة: ${losses} | ⚪ تعادل: ${be}
-🎯 Win rate: ${winRate.toFixed(1)}%
-📈 Net R: ${netR>=0?'+':''}${netR.toFixed(2)}R | Avg: ${avgR==null?'—':(avgR>=0?'+':'')+avgR.toFixed(2)+'R'}
+عدد الصفقات: ${summary.total}
+✅ فوز: ${summary.wins} | ❌ خسارة: ${summary.losses} | ⚪ تعادل: ${summary.breakeven}
+🎯 Win rate: ${summary.winRate.toFixed(1)}%
+📈 Verified Net R: ${summary.netR.toFixed(2)}R | Avg: ${summary.avgR==null?'—':summary.avgR.toFixed(2)+'R'}
+🧾 R verified: ${summary.verifiedCount}/${summary.total}${warnings}${unverified}
 
-آخر ${recent.length} صفقات:
+آخر 3 صفقات:
 ${recent.map(reviewLine).join('\n\n')}
 
-ملاحظة: التقييم مبني على بيانات الصفقة المسجلة، وليس ضمانًا لجودة أي صفقة مستقبلية.`;
+ملاحظة: تم اشتقاق R ونتيجة الصفقة من Entry وExit والوقف الأولي متى توفرت؛ القيم المخزنة تستخدم للمقارنة وكشف أخطاء السجل فقط.`;
 }
 function evaluationMessage(journal){
   return assetEvaluationMessage('XAUUSD',journal?.trades||[]);
@@ -793,6 +796,31 @@ function halfwayTp1AlertMessage(s) {
 🎯 TP1: ${n(tp1)}
 ℹ️ تنبيه فقط: لا يتم تعديل SL أو إغلاق الصفقة تلقائيًا.`;
 }
+function profitProtection08RNoticeEligible(s,announcedAtMs,now=Date.now()){
+  if(!isConfirmedActive(s)||s?.degraded===true||s?.liveFeedFresh!==true)return false;
+  const quoteAge=num(s?.quoteAgeMs),updatedAt=Date.parse(s?.updatedAt||'');
+  if(quoteAge==null||quoteAge<0||quoteAge>20_000||!Number.isFinite(updatedAt)||updatedAt>now+5000||now-updatedAt>20_000)return false;
+  if(s?.targetHits?.[0]===true||s?.tp1===true||s?.profitProtection08RHit!==true)return false;
+  const hitAt=num(s?.profitProtection08RAtMs);
+  return hitAt!=null&&hitAt>=announcedAtMs&&hitAt<=now+5000;
+}
+function profitProtection08RAlertMessage(s){
+  const side=sideOf(s),entry=entryOf(s),stop=num(s?.originalStopLoss)??stopOf(s);
+  const risk=entry!=null&&stop!=null?Math.abs(entry-stop):null;
+  const best=num(s?.profitProtection08RPrice)??num(s?.bestPrice);
+  return `⚠️ XAUUSD — +0.8R FAVORABLE MOVE / تحرك لصالح الصفقة +0.8R
+📌 ${side} • Entry: ${n(entry)} • Initial SL: ${n(stop)}
+📍 Best favorable price: ${n(best)} • Initial risk: ${risk==null?'—':risk.toFixed(2)}
+ℹ️ راجع حماية الربح يدويًا. هذا تنبيه فقط ولا يغيّر SL أو يغلق الصفقة تلقائيًا.`;
+}
+async function sendProfitProtection08R(s,now=Date.now()){
+  if(!sent.above||sent.profitProtection08R||sent.exitAdvised||!tradeLock.active||sent.key!==signalKey(s))return false;
+  if(!profitProtection08RNoticeEligible(s,sent.announcedAtMs,now))return false;
+  await send(withTradeId(profitProtection08RAlertMessage(s),sent.key));
+  sent.profitProtection08R=true;
+  console.log(`[telegram-xau-confirmed] +0.8R protection alert sent key=${sent.key}`);
+  return true;
+}
 async function sendHalfwayTp1(s,now=Date.now()) {
   if(!sent.above||sent.halfwayTp1||sent.exitAdvised||!tradeLock.active||sent.key!==signalKey(s))return false;
   if(!halfwayTp1NoticeEligible(s,sent.announcedAtMs,now))return false;
@@ -835,6 +863,7 @@ function resetSent(){
   sent.announcedAtMs=0;
   sent.targets=[false,false,false,false];
   sent.halfwayTp1=false;
+  sent.profitProtection08R=false;
   sent.managedStops=[false,false,false,false];
   sent.managementKey=null;
   sent.exitAdvised=false;
@@ -908,6 +937,7 @@ async function tick(){
         sent.announcedAtMs=now;
         sent.targets=[false,false,false,false];
         sent.halfwayTp1=false;
+        sent.profitProtection08R=false;
         sent.managedStops=[false,false,false,false];
         sent.managementKey=null;
         sent.exitAdvised=false;
@@ -920,17 +950,19 @@ async function tick(){
         console.log(`[telegram-xau-confirmed] edited locked ${side} ${Math.round(confidence)}% key=${key} msg=${sent.messageId}`);
       }
       if(sameLockedTrade||tradeLock.key===key){
-        await sendHalfwayTp1(s,now);
         await sendTargetHits(s);
         await sendTradeManagement(s);
+        await sendProfitProtection08R(s,now);
+        await sendHalfwayTp1(s,now);
       }
       return;
     }
 
     if(sameLockedTrade&&sent.above){
-      await sendHalfwayTp1(s,now);
       await sendTargetHits(s);
       await sendTradeManagement(s);
+      await sendProfitProtection08R(s,now);
+      await sendHalfwayTp1(s,now);
       return;
     }
     if(tradeLock.active&&active&&key!==tradeLock.key){
@@ -955,4 +987,4 @@ if(process.env.NODE_ENV!=='test'){
   (async function commands(){await botCommandLoop();})();
 }
 
-export {halfwayTp1NoticeEligible,halfwayTp1AlertMessage,targetMessage,canSendSignal,entryNoticeFresh,withTradeId,fiveMinuteCloseConfirmed,mirrorWindowOpen,terminalMatchesLock,lockAllowsSignal,signalKey,tpHitMessage,terminalMessage,tradeManagementMessage,tradeReview,evaluationMessage,assetEvaluationMessage,readBtcClosedTrades,sessionLevelSummaryMessage,sessionFinalMessage,sessionBreakMessage,sessionSweepMessage,sessionTradeTargets,sessionLiquidityTargets,sessionRetestMessage,sessionReversalSetupMessage,sessionIctReversalGate,sessionIctContinuationGate,sessionMomentumArm,sessionMomentumAcceptance,sessionExecutionWatchMessage,sessionEarlyExitMessage};
+export {halfwayTp1NoticeEligible,halfwayTp1AlertMessage,targetMessage,canSendSignal,entryNoticeFresh,withTradeId,fiveMinuteCloseConfirmed,mirrorWindowOpen,terminalMatchesLock,lockAllowsSignal,signalKey,tpHitMessage,terminalMessage,tradeManagementMessage,tradeReview,evaluationMessage,assetEvaluationMessage,profitProtection08RNoticeEligible,profitProtection08RAlertMessage,readBtcClosedTrades,sessionLevelSummaryMessage,sessionFinalMessage,sessionBreakMessage,sessionSweepMessage,sessionTradeTargets,sessionLiquidityTargets,sessionRetestMessage,sessionReversalSetupMessage,sessionIctReversalGate,sessionIctContinuationGate,sessionMomentumArm,sessionMomentumAcceptance,sessionExecutionWatchMessage,sessionEarlyExitMessage};

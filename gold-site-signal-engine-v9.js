@@ -400,16 +400,31 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
  source=source.replace(modelPayload,"const base={...model,goldLiquidity:assessGoldLiquidity({samples:state.samples,now,quote:q}),timeframeCandles:{M1:completedTimeframeBars(60000,now).slice(-240),M5:completedTimeframeBars(300000,now).slice(-120),M15:completedTimeframeBars(900000,now).slice(-80),M30:completedTimeframeBars(1800000,now).slice(-64),H1:completedTimeframeBars(3600000,now).slice(-48),H4:completedTimeframeBars(14400000,now).slice(-24)},source:'GOLD_ALPHA_SITE'");
 }
 
-// Persist the midpoint milestone on the authoritative active signal.
+// Persist both the midpoint and early favorable-excursion milestones on the authoritative active signal.
 {
   source="import { tp1HalfwayPrice, halfwayTp1Reached } from './gold-tp1-midpoint.js';\n"+source;
   const creation="issuedAt:iso(now),issuedAtMs:now,targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],";
   const manage=" const targets=[s.target1,s.target2,s.target3,s.target4];";
-  if(source.split(creation).length!==2||source.split(manage).length!==2)throw new Error('XAU midpoint runtime anchors missing or duplicated');
-  source=source.replace(creation,"issuedAt:iso(now),issuedAtMs:now,halfwayTp1Hit:false,halfwayTp1AtMs:null,halfwayTp1Level:tp1HalfwayPrice(p,tp1),targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],");
-  source=source.replace(manage," const checkpointEntry=n(s.triggerPrice??s.entry);\n if(!s.halfwayTp1Hit&&halfwayTp1Reached(s.side,checkpointEntry,s.target1,p)){s.halfwayTp1Hit=true;s.halfwayTp1AtMs=now;s.halfwayTp1Level=tp1HalfwayPrice(checkpointEntry,s.target1);}\n"+manage);
-  source=source.replace("const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';","const BUILD='site-signal-noai-v74-tp1-midpoint';");
+  if(source.split(creation).length!==2||source.split(manage).length!==2)throw new Error('XAU midpoint/MFE runtime anchors missing or duplicated');
+  source=source.replace(creation,"issuedAt:iso(now),issuedAtMs:now,profitProtection08RHit:false,profitProtection08RAtMs:null,profitProtection08RPrice:null,halfwayTp1Hit:false,halfwayTp1AtMs:null,halfwayTp1Level:tp1HalfwayPrice(p,tp1),targetHits:[false,false,false,false],targetHitAt:[null,null,null,null],");
+  source=source.replace(manage," const checkpointEntry=n(s.triggerPrice??s.entry);\n const checkpointStop=n(s.originalStopLoss??s.stopLoss);\n const checkpointRisk=checkpointEntry!=null&&checkpointStop!=null?Math.abs(checkpointEntry-checkpointStop):0;\n const checkpointBest=n(s.bestPrice);\n const checkpointMfe=checkpointRisk>0&&checkpointBest!=null?(s.side==='BUY'?checkpointBest-checkpointEntry:checkpointEntry-checkpointBest)/checkpointRisk:null;\n if(!s.profitProtection08RHit&&checkpointMfe!=null&&checkpointMfe>=.8){s.profitProtection08RHit=true;s.profitProtection08RAtMs=now;s.profitProtection08RPrice=checkpointBest;}\n if(!s.halfwayTp1Hit&&halfwayTp1Reached(s.side,checkpointEntry,s.target1,p)){s.halfwayTp1Hit=true;s.halfwayTp1AtMs=now;s.halfwayTp1Level=tp1HalfwayPrice(checkpointEntry,s.target1);}\n"+manage);
+  source=source.replace("const BUILD='site-signal-noai-v73-authoritative-active-through-stale-feed';","const BUILD='site-signal-noai-v75-mfe-protection-audit';");
 }
 
+// Track the worst executable quote so MAE is measured from the same live feed as MFE.
+{
+  const stopAnchor="const p=exitPx(s.side,q);\n if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});";
+  if(!source.includes(stopAnchor))throw new Error('MFE audit: stop/quote anchor missing');
+  source=source.replace(stopAnchor,"const p=exitPx(s.side,q);\n if(s.side==='BUY')s.worstPrice=Math.min(n(s.worstPrice)??p,p);else s.worstPrice=Math.max(n(s.worstPrice)??p,p);\n  if(stopped(s.side,p,s.stopLoss))return close('SL',s.stopLoss,now,{stopType:s.managementStage>0?'MANAGED':'INITIAL'});");
+  const initialAnchor="managementStage:0,managementEventId:0,lastManagementEvent:null,bestPrice:p,";
+  if(!source.includes(initialAnchor))throw new Error('MFE audit: initial extrema anchor missing');
+  source=source.replace(initialAnchor,"managementStage:0,managementEventId:0,lastManagementEvent:null,bestPrice:p,worstPrice:p,");
+}
+// Expose the actual M1 ICT execution gate separately from the legacy oneMinuteConfirmed flag.
+{
+  const healthAnchor="require1mConfirm:REQUIRE_1M_CONFIRM,lastEntryGuard:state.lastEntryGuard";
+  if(!source.includes(healthAnchor))throw new Error('M1 health metadata anchor missing');
+  source=source.replace(healthAnchor,"require1mConfirm:REQUIRE_1M_CONFIRM,m1IctExecutionGateRequired:true,m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',lastEntryGuard:state.lastEntryGuard");
+}
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);
