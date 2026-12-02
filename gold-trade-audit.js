@@ -30,7 +30,7 @@ export function auditTrade(trade = {}) {
     ? trade.targetHits.filter(Boolean).length
     : [1, 2, 3, 4].filter(i => trade[`tp${i}`] === true).length;
   const rMismatch = calculatedR != null && storedR != null && Math.abs(calculatedR - storedR) > 0.05;
-  const resultMismatch = calculatedR != null && storedResult && storedResult !== result;
+  const resultMismatch = Boolean(calculatedR != null && storedResult && storedResult !== result);
   return {
     side: side || String(trade.side || '—'), entry, exit, initialStop, risk, tp1, rr,
     realizedR, calculatedR, storedR, verified, rMismatch, resultMismatch,
