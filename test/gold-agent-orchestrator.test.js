@@ -362,7 +362,7 @@ test('trade manager requires ICT/M1 structure for CONTINUE and structure flip fo
 
   const oppositeWithoutM1Flip={...aligned,liveModelAction:'SELL',liveModelConfidence:91};
   resetGoldAgentMemory();
-  stack=orchestrateGoldAgents(oppositeWithoutM5Flip,t+8000);
+  stack=orchestrateGoldAgents(oppositeWithoutM1Flip,t+8000);
   assert.equal(stack.agents.tradeManager.managementDecision.action,'HOLD_PLAN');
   assert.equal(stack.agents.tradeManager.managementDecision.candidateAction,'HOLD_PLAN');
 
