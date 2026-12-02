@@ -593,9 +593,10 @@ function tradeReview(t){
   if(rr!=null)score+=rr>=1.25?12:rr>=.8?7:rr>=.5?3:-10;
   score+=result==='WIN'?15:result==='BREAKEVEN'?5:result==='LOSS'?-12:0;
   score+=Math.min(12,hits*4);
+  if(mfeR!=null&&mfeR>=1)score+=5;
   if(outcome==='MANAGED_STOP')score+=8;
   score=Math.max(0,Math.min(100,Math.round(score)));
-  const label=score>=80?'قوي':score>=65?'مقبول':'ضعيف';
+  const label=score>=80?'ممتاز':score>=70?'جيد':score>=60?'مقبول':'ضعيف';
   const notes=[];
   if(rr!=null&&rr>6)notes.push('TP1 بعيد جدًا ('+rr.toFixed(2)+'R)؛ راجع قابلية الوصول إلى السيولة المستهدفة');
   else if(rr!=null&&rr<.5)notes.push('العائد إلى TP1 ضيق مقارنة بالوقف');
