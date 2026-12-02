@@ -958,9 +958,10 @@ async function tick(){
     }
 
     if(sameLockedTrade&&sent.above){
-      await sendHalfwayTp1(s,now);
       await sendTargetHits(s);
       await sendTradeManagement(s);
+      await sendProfitProtection08R(s,now);
+      await sendHalfwayTp1(s,now);
       return;
     }
     if(tradeLock.active&&active&&key!==tradeLock.key){
