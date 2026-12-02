@@ -12,6 +12,9 @@ test('production XAU engine records +0.8R milestone and worst excursion without 
   assert.match(source,/worstPrice:p/);
   assert.match(source,/s\.worstPrice=Math\.min/);
   assert.match(source,/s\.worstPrice=Math\.max/);
+  assert.match(source,/summarizeTrades\(state\.trades\)/);
+  assert.match(source,/rMismatchCount:summary\.rMismatchCount/);
+  assert.match(source,/core M1 ICT execution gate required/);
 });
 
 test('Telegram +0.8R alert is advisory and follows TP/management notifications',()=>{
