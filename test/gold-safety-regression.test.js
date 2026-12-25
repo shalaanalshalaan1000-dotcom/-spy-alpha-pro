@@ -330,6 +330,9 @@ test('XAU sizing has no hard $10 per-trade cap or max-lot warning',()=>{
  assert.doesNotMatch(engineSource,/XAU_MAX_RISK_USD/);
  assert.match(agentSource,/hardDollarRiskCap: false/);
  assert.match(engineSource,/hardDollarRiskCap:false/);
+ assert.match(engineSource,/recommendedLot=safeLot/);
+ assert.doesNotMatch(engineSource,/safeLot>0\?safeLot:XAU_LOT_STEP/);
+ assert.match(engineSource,/riskAdvisoryOnly:true/);
  assert.doesNotMatch(telegramSource,/أقصى لوت/);
  assert.match(telegramSource,/لا يوجد سقف \$10 مفروض على الصفقة/);
 });
