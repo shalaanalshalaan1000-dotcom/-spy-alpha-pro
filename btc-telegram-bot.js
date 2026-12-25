@@ -57,11 +57,22 @@ function lotSizingLines(entry, stopLoss) {
 }
 
 function isConfirmed(signal) {
+  const ict = signal?.ict || {};
+  const externalSweep = ict.externalSweep || {};
+  const mss = ict.m1MssEvent || {};
+  const retest = ict.m1MssRetest || {};
   return Boolean(
     signal &&
     signal.status === 'ACTIVE' &&
     ['BUY', 'SELL'].includes(signal.action) &&
-    ['ICT_LIQUIDITY_HUNT_M1_MSS_RETEST', 'ICT_EXTERNAL_AND_INTERNAL_M1_SCALP', 'ICT_EXTERNAL_ONLY_M15_M30_M1_RETEST'].includes(signal.strategy) &&
+    signal.strategy === 'ICT_EXTERNAL_ONLY_M15_M30_M1_RETEST' &&
+    signal.tradeStyle === 'ICT_EXTERNAL_ONLY_M1_EXECUTION' &&
+    ict.externalOnly === true &&
+    ['M15', 'M30'].includes(externalSweep.tf) &&
+    ['PWH', 'PWL', 'PDH', 'PDL'].includes(externalSweep.label) &&
+    mss.confirmed === true &&
+    mss.displacement === true &&
+    retest.confirmed === true &&
     [signal.entry, signal.stopLoss, signal.target1].every(validNumber)
   );
 }
@@ -108,7 +119,7 @@ function closeBtcJournalTrade(trade, outcome, exitPrice, closedAtMs = Date.now()
     setupId: trade.key,
     side: trade.side,
     action: trade.side,
-    strategy: 'ICT_LIQUIDITY_HUNT_M1_MSS_RETEST',
+    strategy: 'ICT_EXTERNAL_ONLY_M15_M30_M1_RETEST',
     confidence: Number(trade.confidence) || 0,
     entry,
     originalStopLoss,
@@ -138,7 +149,7 @@ function startTracking(signal, key, announcedAtMs = Date.now()) {
   trackedTrade = {
     key,
     side: signal.action,
-    strategy: 'ICT_LIQUIDITY_HUNT_M1_MSS_RETEST',
+    strategy: 'ICT_EXTERNAL_ONLY_M15_M30_M1_RETEST',
     confidence: Number(signal.confidence) || 0,
     announcedAtMs,
     signalId: String(signal.signalId || ''),
@@ -238,7 +249,7 @@ async function telegram(method, body) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
     cache: 'no-store',
-    signal: AbortSignal.timeout(8000)
+    signal: AbortSignal.timeout(15000)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data?.ok === false) throw new Error(`${method} ${response.status} ${data?.description || ''}`.trim());
@@ -264,7 +275,7 @@ function message(signal) {
   + '📍 Entry: '+n(signal.entry)+'\n'
   + '🛑 Structural SL: '+n(signal.stopLoss)+'\n'
   + targetLines+'\n\n'+sizing.join('\n')+'\n'
-  + '⏱️ Liquidity sweep (external/internal) → closed M1 MSS/CHoCH + displacement → later M1 retest/hold\\n'
+  + '⏱️ External M15/M30 sweep → closed M1 MSS/CHoCH + displacement → later M1 retest/hold\\n'
   + '🕒 '+stamp+' بتوقيت السعودية\n'
   + '⚪ إشارات فقط — لا تداول آلي';
 }
