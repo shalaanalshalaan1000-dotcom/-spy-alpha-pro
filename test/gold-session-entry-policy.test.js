@@ -4,27 +4,29 @@ import fs from 'node:fs';
 import {goldEntryWindow,isGoldEntryAllowed} from '../gold-session-entry-policy.js';
 
 const at=(v)=>Date.parse(v);
-test('Tokyo is read-only: no BUY/SELL even when a setup is complete',()=>{
+test('Tokyo/Asia is permitted for a fully confirmed ICT setup',()=>{
   for(const v of ['2026-10-08T00:30:00Z','2026-10-08T02:30:00Z','2026-10-08T06:30:00Z']){
-    assert.equal(isGoldEntryAllowed(at(v)),false,v);
+    assert.equal(isGoldEntryAllowed(at(v)),true,v);
   }
-  assert.equal(goldEntryWindow(at('2026-10-08T02:30:00Z')).session,'ASIA_READ_ONLY');
+  assert.equal(goldEntryWindow(at('2026-10-08T02:30:00Z')).session,'ASIA_ICT_ENABLED');
 });
 test('London and New York unlock entries on local clocks, including DST',()=>{
   for(const v of ['2026-10-08T07:00:00Z','2026-10-08T12:30:00Z','2026-12-08T08:00:00Z','2026-12-08T14:00:00Z']){
     assert.equal(isGoldEntryAllowed(at(v)),true,v);
   }
-  assert.equal(isGoldEntryAllowed(at('2026-10-08T06:59:00Z')),false);
-  assert.equal(isGoldEntryAllowed(at('2026-12-08T07:59:00Z')),false);
+  assert.equal(isGoldEntryAllowed(at('2026-10-08T06:59:00Z')),true);
+  assert.equal(isGoldEntryAllowed(at('2026-12-08T07:59:00Z')),true);
 });
-test('ICT London/NY morning window catches NY pre-open setups but still blocks late-session entries',()=>{
+test('London/NY windows are preferred; off-session ICT entries remain permitted',()=>{
   assert.equal(goldEntryWindow(at('2026-10-14T11:57:00Z')).allowed,true);
   assert.equal(goldEntryWindow(at('2026-10-14T11:57:00Z')).session,'NEW_YORK');
-  assert.equal(goldEntryWindow(at('2026-10-14T15:31:00Z')).allowed,false);
+  assert.equal(goldEntryWindow(at('2026-10-14T15:31:00Z')).allowed,true);
+  assert.equal(goldEntryWindow(at('2026-10-14T15:31:00Z')).session,'OFF_SESSION_ICT_ENABLED');
 });
 
-test('After London/New York and weekends are read-only',()=>{
-  for(const v of ['2026-10-08T20:30:00Z','2026-10-10T13:00:00Z','2026-10-11T13:00:00Z']){
+test('Off-session remains permitted; weekends and invalid timestamps are blocked',()=>{
+  assert.equal(isGoldEntryAllowed(at('2026-10-08T20:30:00Z')),true);
+  for(const v of ['2026-10-10T13:00:00Z','2026-10-11T13:00:00Z']){
     assert.equal(isGoldEntryAllowed(at(v)),false,v);
   }
   assert.equal(isGoldEntryAllowed(NaN),false);
