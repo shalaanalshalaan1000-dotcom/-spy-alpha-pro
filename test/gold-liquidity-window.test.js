@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import {goldEntryWindow,nextGoldHighLiquidityWindow} from '../gold-session-entry-policy.js';
 import {assessGoldLiquidity} from '../gold-liquidity-window.js';
 const at=x=>Date.parse(x);
-test('late NY and late London are read-only even if a full ICT MSS exists',()=>{
- assert.equal(goldEntryWindow(at('2026-10-08T17:00:00Z')).allowed,false);
- assert.equal(goldEntryWindow(at('2026-10-08T17:00:00Z')).reason,'LATE_SESSION_NO_NEW_XAU_ENTRIES');
+test('late NY and off-session times remain eligible; activity quality is evaluated separately',()=>{
+ assert.equal(goldEntryWindow(at('2026-10-08T17:00:00Z')).allowed,true);
+ assert.equal(goldEntryWindow(at('2026-10-08T17:00:00Z')).session,'OFF_SESSION_ICT_ENABLED');
  assert.equal(goldEntryWindow(at('2026-10-08T07:10:00Z')).allowed,true);
  assert.equal(goldEntryWindow(at('2026-10-08T13:00:00Z')).allowed,true);
- assert.equal(goldEntryWindow(at('2026-10-08T16:00:00Z')).allowed,false);
+ assert.equal(goldEntryWindow(at('2026-10-08T16:00:00Z')).allowed,true);
 });
 test('Gold next-session availability is DST aware and rendered in Riyadh timezone',()=>{
  const next=nextGoldHighLiquidityWindow(at('2026-10-10T12:00:00Z'));
