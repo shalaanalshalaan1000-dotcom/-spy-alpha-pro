@@ -107,8 +107,8 @@ test('gold core entry contract uses external sweep plus M1 MSS retest and keeps 
  assert.doesNotMatch(ictSource,/indicatorBias===side/);
  assert.match(ictSource,/FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY/);
  assert.doesNotMatch(ictSource,/waiting for external sweep \+ shift \+ FVG/);
- assert.match(confluenceSource,/h4SwingHigh/);
- assert.match(confluenceSource,/m15SwingLow/);
+ assert.match(ictSource,/levels\.h4SwingHigh/);
+ assert.match(ictSource,/levels\.m15SwingLow/);
  assert.match(confluenceSource,/M1 MSS\/CHoCH → retest\/hold; FVG\/OB\/iFVG\/BOS are support only/);
 });
 
