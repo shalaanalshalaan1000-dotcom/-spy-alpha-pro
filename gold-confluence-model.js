@@ -167,12 +167,13 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const externalSweepName=String(externalSweep?.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
   const externalSweepValid=Boolean(externalSweep&&externalNames.has(externalSweepName)&&externalSweep.liquidityClass==='EXTERNAL');
   const ictSide=['BUY','SELL'].includes(ict?.candidateAction)?ict.candidateAction:null;
-  // Gold entry contract: named external sweep (including Tokyo high/low) -> closed M1 MSS/CHoCH -> displacement. Retest is advisory, not a gate.
+  // Gold entry contract: named external sweep -> closed M1 MSS/CHoCH -> displacement -> later M1 retest -> following hold candle.
   const ictM1EntryReady = Boolean(
     ict?.status === 'CANDIDATE' &&
     externalSweepValid &&
     ['BUY','SELL'].includes(ictSide) &&
     ict?.ict?.coreIctEntryReady === true &&
+    ict?.ict?.m1MssRetest?.confirmed === true &&
     Boolean(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
   );
   if (!ictM1EntryReady) {
@@ -182,7 +183,9 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
         ? 'ICT WAIT — external sweep detected; waiting for closed M1 MSS/CHoCH.'
         : !(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
           ? 'ICT WAIT — M1 MSS/CHoCH detected; waiting for M1 displacement.'
-          : 'ICT WAIT — M1 displacement is present but the upstream ICT model did not publish a CANDIDATE; inspect its status/sequence flags.';
+          : ict?.ict?.m1MssRetest?.confirmed !== true
+            ? 'ICT WAIT — M1 displacement confirmed; waiting for a later retest and a following hold candle.'
+            : 'ICT WAIT — complete M1 sequence is present but upstream model did not publish a CANDIDATE; inspect status/sequence flags.';
     return {
       ...base,
       status: 'WAIT',
