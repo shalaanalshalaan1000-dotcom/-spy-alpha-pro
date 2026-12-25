@@ -88,7 +88,7 @@ test('ICT-only gold setups cannot originate from internal liquidity sweeps',()=>
 test('confluence wrapper and Telegram require the external ICT contract',()=>{
  const confluenceSource=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
  const telegramV3=fs.readFileSync(new URL('../telegram-xau-bot-v3.js',import.meta.url),'utf8');
- assert.match(confluenceSource,/ICT_ONLY_EXTERNAL_LIQUIDITY/);
+ assert.match(confluenceSource,/ICT_EXTERNAL_M1_UNIFIED_V1/);
  assert.match(confluenceSource,/externalSweepValid/);
  assert.match(confluenceSource,/analyzeIctModel\(samples,rawPrice,now,higherTimeframes\)/);
  assert.match(telegramV3,/s\?\.tradeState\?\.active===true/);
@@ -99,15 +99,24 @@ test('confluence wrapper and Telegram require the external ICT contract',()=>{
 test('gold core entry contract uses external sweep plus M1 MSS retest and keeps confluence advisory',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  const confluenceSource=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
+ const telegramV2=fs.readFileSync(new URL('../telegram-xau-bot-v2.js',import.meta.url),'utf8');
+ const telegramV3=fs.readFileSync(new URL('../telegram-xau-bot-v3.js',import.meta.url),'utf8');
+ assert.match(telegramV2,/درجة إعداد ICT: \$\{confidence\}\/100/);
+ assert.match(telegramV3,/درجة إعداد ICT: '\+confidence\+'\/100/);
+ assert.doesNotMatch(telegramV3,/الثقة: '\+confidence\+'%/);
  assert.match(ictSource,/executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD'/);
  assert.match(ictSource,/coreIctEntryReady/);
  assert.match(ictSource,/M1_MSS_CHOCH_CONFIRMED/);
- assert.match(ictSource,/if\(coreIctEntryReady\)confidence=Math\.max\(75,confidence\)/);
+ assert.match(ictSource,/confidenceIsProbability:false/);
+ assert.match(ictSource,/confidenceType:'ICT_HEURISTIC_SCORE'/);
+ assert.doesNotMatch(ictSource,/indicatorBias===side/);
  assert.match(ictSource,/FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY/);
  assert.doesNotMatch(ictSource,/waiting for external sweep \+ shift \+ FVG/);
- assert.match(confluenceSource,/h4SwingHigh/);
- assert.match(confluenceSource,/m15SwingLow/);
- assert.match(confluenceSource,/M1 MSS\/CHoCH → retest\/hold; FVG\/OB\/iFVG\/BOS are support only/);
+ assert.match(ictSource,/levels\.h4SwingHigh/);
+ assert.match(ictSource,/levels\.m15SwingLow/);
+ assert.match(confluenceSource,/executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD'/);
+ assert.match(confluenceSource,/fvgRequired: false/);
+ assert.match(confluenceSource,/obRequired: false/);
 });
 
 test('ICT Month 4 context stays supportive and cannot replace the external sweep gate',()=>{
@@ -162,7 +171,7 @@ test('timeframe agreement supports confidence but never gates a valid ICT setup'
  const confluenceSource=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
  assert.match(confluenceSource,/TIMEFRAME_AGREEMENT_SUPPORT_V1/);
  assert.match(confluenceSource,/confidenceBonus/);
- assert.match(confluenceSource,/imageSupport\.confidence\+timeframeAgreement\.confidenceBonus/);
+ assert.match(confluenceSource,/advisoryOnly:true,executionGate:false,blocksExecution:false/);
  assert.match(confluenceSource,/opposedFrames/);
  assert.doesNotMatch(confluenceSource,/if\(!topDown\.ready\)return/);
  assert.match(confluenceSource,/Timeframe agreement can add confidence only; disagreement never vetoes/);
@@ -201,9 +210,9 @@ test('external ICT sweep remains armed through the same trading session instead 
  assert.match(ictSource,/recentSweeps\(m1,side,levels,24,m1Lookback\)/);
  assert.match(ictSource,/now-x\.t<=EXTERNAL_SWEEP_TTL_MS/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH/);
- assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> WAIT_M1_RETEST_HOLD/);
+ assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD/);
  assert.match(ictSource,/sweep retained; waiting for closed M1 MSS\/CHoCH/);
- assert.match(ictSource,/closed M1 MSS\/CHoCH confirmed; waiting for M1 retest\/hold/);
+ assert.match(ictSource,/M1 MSS\/CHoCH and displacement confirmed; waiting for M1 retest\/hold/);
  assert.match(uiSource,/تم حفظ '\+sweepLabel\+' sweep — ننتظر closed M1 MSS\/CHoCH/);
  assert.match(uiSource,/M1 MSS\/CHoCH مؤكد — ننتظر M1 Retest\/Hold/);
 });
@@ -321,6 +330,9 @@ test('XAU sizing has no hard $10 per-trade cap or max-lot warning',()=>{
  assert.doesNotMatch(engineSource,/XAU_MAX_RISK_USD/);
  assert.match(agentSource,/hardDollarRiskCap: false/);
  assert.match(engineSource,/hardDollarRiskCap:false/);
+ assert.match(engineSource,/recommendedLot=safeLot/);
+ assert.doesNotMatch(engineSource,/safeLot>0\?safeLot:XAU_LOT_STEP/);
+ assert.match(engineSource,/riskAdvisoryOnly:true/);
  assert.doesNotMatch(telegramSource,/أقصى لوت/);
  assert.match(telegramSource,/لا يوجد سقف \$10 مفروض على الصفقة/);
 });

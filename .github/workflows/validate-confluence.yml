@@ -5,6 +5,8 @@ on:
     paths:
       - 'gold-confluence-model.js'
       - 'gold-ict-swing-model.js'
+      - 'gold-liquidity-hunt.js'
+      - 'test/gold-liquidity-hunt.test.js'
       - 'gold-site-signal-engine-v9.js'
       - 'gold-site-ui-start.js'
       - 'gold-unified-start.js'
@@ -16,7 +18,6 @@ on:
       - 'test/gold-safety-regression.test.js'
       - 'test/gold-snr-advisory.test.js'
       - 'site-indicator-start.js'
-      - 'telegram-xau-bot-v2.js'
       - 'telegram-xau-bot-v2.js'
       - 'telegram-xau-bot-v3.js'
       - 'btc-ict-engine.js'
@@ -31,6 +32,13 @@ on:
     paths:
       - 'gold-confluence-model.js'
       - 'gold-ict-swing-model.js'
+      - 'gold-liquidity-hunt.js'
+      - 'test/gold-liquidity-hunt.test.js'
+      - 'test/gold-chart-patterns.test.js'
+      - 'test/gold-liquidity-window.test.js'
+      - 'test/gold-session-entry-policy.test.js'
+      - 'test/telegram-xau-delivery.test.js'
+      - 'test/telegram-xau-trade-management.test.js'
       - 'gold-site-signal-engine-v9.js'
       - 'gold-site-ui-start.js'
       - 'gold-unified-start.js'
@@ -64,6 +72,7 @@ jobs:
         run: |
           node --check gold-confluence-model.js
           node --check gold-ict-swing-model.js
+          node --check gold-liquidity-hunt.js
           node --check gold-site-signal-engine-v9.js
           node --check gold-site-ui-start.js
           node --check gold-unified-start.js
@@ -79,10 +88,10 @@ jobs:
           node --check btc-telegram-bot.js
           node --check render-start.js
       - name: Validate XAU agent regression tests
-        run: node --test test/gold-agent-orchestrator.test.js test/gold-trade-audit.test.js test/gold-tp1-midpoint.test.js
-      - name: Run regression tests
-        run: npm test
+        run: node --test test/gold-agent-orchestrator.test.js test/gold-trade-audit.test.js test/gold-tp1-midpoint.test.js test/gold-liquidity-hunt.test.js
       - name: Validate confluence module imports
         run: |
           node -e "import('./gold-confluence-model.js').then(m=>{if(typeof m.analyzeGoldSignal!=='function')process.exit(1)})"
           node -e "import('./btc-ict-engine.js').then(m=>{if(typeof m.getBtcSignal!=='function'||typeof m.analyzeBtcIct!=='function')process.exit(1)})"
+      - name: Run full regression suite (includes unrelated BTC baseline)
+        run: npm test

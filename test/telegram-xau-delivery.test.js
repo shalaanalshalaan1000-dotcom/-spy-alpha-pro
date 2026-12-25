@@ -26,6 +26,8 @@ test('authoritative fresh site entry is mirrored and includes its signalId',()=>
   const s=siteTrade();
   assert.equal(canSendSignal(s,now),true);
   assert.match(targetMessage(s),/XAU-DELIVERY-SELL/);
+  assert.match(targetMessage(s),/درجة إعداد ICT: 75\/100/);
+  assert.doesNotMatch(targetMessage(s),/الثقة: 75%/);
 });
 
 test('advisory confidence does not veto a previously confirmed site trade',()=>{

@@ -10,20 +10,21 @@ const lead=[bar(0,103,105,102,104),bar(1,104,106,101,103),bar(2,103,105,100,104)
   bar(3,104,107,102,106),bar(4,106,109,103,108),bar(5,108,111,106,109)];
 const breakBar=bar(6,106,106.2,98,98.5);
 const retest=bar(7,99,100.2,98.8,99.5);
+const holdBar=bar(8,99.5,99.8,98.9,99.4);
 const sellSequence=rows=>liquidityHuntSequence(rows,'SELL',6*span,1,span);
 test('sell hunt breaks the actual pre-sweep HL with displacement and retests that level',()=>{
-  const seq=sellSequence([...lead,breakBar,retest]);
+  const seq=sellSequence([...lead,breakBar,retest,holdBar]);
   assert.equal(seq.firstMss.level,100);
   assert.equal(seq.firstMss.protectedSwingT,2*span);
   assert.equal(seq.firstMss.classification,'MSS');
-  const hold=liquidityHuntRetest([...lead,breakBar,retest],'SELL',seq.firstMss,1,111);
-  assert.equal(hold.confirmed,true);assert.equal(hold.level,100);assert.equal(hold.t,7*span);
+  const hold=liquidityHuntRetest([...lead,breakBar,retest,holdBar],'SELL',seq.firstMss,1,111);
+  assert.equal(hold.confirmed,true);assert.equal(hold.level,100);assert.equal(hold.t,7*span);assert.equal(hold.holdT,8*span);
 });
 test('buy hunt is the mirrored sell sequence',()=>{
   const rows=[...lead,breakBar,retest].map(b=>({...b,open:210-b.open,high:210-b.low,low:210-b.high,close:210-b.close}));
   const seq=liquidityHuntSequence(rows,'BUY',6*span,1,span);
   assert.equal(seq.firstMss.level,110);
-  assert.equal(liquidityHuntRetest(rows,'BUY',seq.firstMss,1,99).confirmed,true);
+  assert.equal(liquidityHuntRetest([...rows,{...holdBar,open:210-holdBar.open,high:210-holdBar.low,low:210-holdBar.high,close:210-holdBar.close}],'BUY',seq.firstMss,1,99).confirmed,true);
 });
 test('wick-only break and four-bar micro low break cannot replace protected HL',()=>{
   assert.equal(sellSequence([...lead,bar(6,103,104,98,102)]).firstMss,null);
@@ -44,6 +45,7 @@ test('future pivots do not replace the swing available when liquidity was swept'
 test('retest requires actual range overlap and no intervening invalidation',()=>{
   const seq=sellSequence([...lead,breakBar]);
   assert.equal(liquidityHuntRetest([bar(7,105,106,101,99)],'SELL',seq.firstMss,1,111).confirmed,false);
+  assert.equal(liquidityHuntRetest([retest],'SELL',seq.firstMss,1,111).confirmed,false,'a touch candle alone is not a retest-and-hold');
   const invalid=bar(7,99,102,98,101),later={...retest,t:8*span};
   assert.equal(liquidityHuntRetest([invalid,later],'SELL',seq.firstMss,1,111).invalidated,true);
   assert.equal(liquidityHuntRetest([bar(7,99,112,98,99.5)],'SELL',seq.firstMss,1,111).invalidated,true);
@@ -79,6 +81,6 @@ test('full ICT and confluence engines reject an M5-only MSS and wait for the M1 
 });
 test('a retest invalidated on a subsequent bar cannot be replayed',()=>{
   const seq=sellSequence([...lead,breakBar]);
-  const x=liquidityHuntRetest([retest,bar(8,99,102,98,101),{...retest,t:9*span}], 'SELL',seq.firstMss,1,111);
+  const x=liquidityHuntRetest([retest,bar(8,99,102,98,101),{...retest,t:9*span},holdBar], 'SELL',seq.firstMss,1,111);
   assert.equal(x.confirmed,false);assert.equal(x.invalidated,true);
 });
