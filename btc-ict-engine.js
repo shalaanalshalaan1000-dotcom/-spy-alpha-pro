@@ -322,16 +322,31 @@ export function lifecycleSignal(candidate, now = Date.now()) {
         `BTC ICT TP1 HIT at ${signal.target1}; entry is closed to new traders. TP2 or protective stop is next. NO NEW ENTRY.`,
         lifecycle.lastTerminal);
     }
-    if (now - signal.issuedAtMs >= MAX_ENTRY_AGE_MS) {
+    if (!signal.entryWindowExpired && now - signal.issuedAtMs >= MAX_ENTRY_AGE_MS) {
       const at = new Date(now).toISOString();
-      const terminalEvent = {type:'ENTRY_EXPIRED',side:signal.action,signalId:signal.signalId,at,price:round(price),entry:signal.entry,stopLoss:signal.stopLoss,target1:signal.target1,target2:signal.target2,targetHits:[...(signal.targetHits||[])],status:'EXPIRED',brokerPositionClosed:false};
-      lifecycle.lastTerminal = terminalEvent;
-      lifecycle.cooldownUntil = now + 15000;
-      lifecycle.signal = null;
-      lifecycle.lastClosedSignal = {...noNewEntry(signal,'EXPIRED','BTC ICT ENTRY WINDOW EXPIRED — stale setup released; waiting for a new confirmed M1 setup.',terminalEvent),closedAt:at,closedReason:'ENTRY_EXPIRED',brokerPositionClosed:false,trackingActive:false,entryWindowExpired:true};
-      return lifecycle.lastClosedSignal;
+      const lifecycleEvent = {
+        type:'ENTRY_WINDOW_EXPIRED',side:signal.action,signalId:signal.signalId,at,
+        price:round(price),entry:signal.entry,stopLoss:signal.stopLoss,
+        target1:signal.target1,target2:signal.target2,
+        targetHits:[...(signal.targetHits||[])],status:'MANAGING',brokerPositionClosed:false
+      };
+      lifecycle.lastTerminal = lifecycleEvent;
+      signal.entryWindowExpired = true;
+      signal.entryWindowExpiredAt = at;
+      signal.entryEligible = false;
+      signal.trackingActive = true;
+      return {
+        ...noNewEntry(signal,'MANAGING','BTC ICT ENTRY WINDOW EXPIRED — no new entry; continue monitoring the existing signal until SL/TP.',lifecycleEvent),
+        entryWindowExpired:true,trackingActive:true,entryEligible:false
+      };
     }
-    return { ...signal, status: 'ACTIVE', entryEligible: true, lockedTargets: true, terminalEvent: lifecycle.lastTerminal };
+    if (signal.entryWindowExpired) {
+      return {
+        ...noNewEntry(signal,'MANAGING','BTC ICT ENTRY WINDOW EXPIRED — no new entry; continue monitoring the existing signal until SL/TP.',lifecycle.lastTerminal),
+        entryWindowExpired:true,trackingActive:true,entryEligible:false
+      };
+    }
+    return { ...signal, status: 'ACTIVE', entryEligible: true, trackingActive:true, lockedTargets: true, terminalEvent: lifecycle.lastTerminal };
   }
 
   if (now >= lifecycle.cooldownUntil && candidate.status === 'ACTIVE' && candidate.setupId && !lifecycle.seen.has(candidate.setupId)) {
@@ -411,5 +426,5 @@ async function freshCandidate(force=false){
 export async function getBtcSignal(force=false){
  const candidate=await freshCandidate(force),managed=lifecycleSignal(candidate);
  return{...managed,dol:projectBtcDolSide(candidate.dol,managed.tradeSide||managed.side||managed.action,managed.price),
-  ict:managed.ict||candidate.ict,strategy:'ICT_EXTERNAL_SWEEP_M1_MSS_RETEST',tradeStyle:'ICT_EXTERNAL_ONLY_M1_EXECUTION'};
+  ict:managed.ict||candidate.ict,strategy:'ICT_EXTERNAL_ONLY_M15_M30_M1_RETEST',tradeStyle:'ICT_EXTERNAL_ONLY_M1_EXECUTION'};
 }
