@@ -99,6 +99,11 @@ test('confluence wrapper and Telegram require the external ICT contract',()=>{
 test('gold core entry contract uses external sweep plus M1 MSS retest and keeps confluence advisory',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  const confluenceSource=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
+ const telegramV2=fs.readFileSync(new URL('../telegram-xau-bot-v2.js',import.meta.url),'utf8');
+ const telegramV3=fs.readFileSync(new URL('../telegram-xau-bot-v3.js',import.meta.url),'utf8');
+ assert.match(telegramV2,/درجة إعداد ICT: \$\{confidence\}\/100/);
+ assert.match(telegramV3,/درجة إعداد ICT: '\+confidence\+'\/100/);
+ assert.doesNotMatch(telegramV3,/الثقة: '\+confidence\+'%/);
  assert.match(ictSource,/executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD'/);
  assert.match(ictSource,/coreIctEntryReady/);
  assert.match(ictSource,/M1_MSS_CHOCH_CONFIRMED/);
