@@ -109,7 +109,9 @@ test('gold core entry contract uses external sweep plus M1 MSS retest and keeps 
  assert.doesNotMatch(ictSource,/waiting for external sweep \+ shift \+ FVG/);
  assert.match(ictSource,/levels\.h4SwingHigh/);
  assert.match(ictSource,/levels\.m15SwingLow/);
- assert.match(confluenceSource,/M1 MSS\/CHoCH → retest\/hold; FVG\/OB\/iFVG\/BOS are support only/);
+ assert.match(confluenceSource,/executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD'/);
+ assert.match(confluenceSource,/fvgRequired: false/);
+ assert.match(confluenceSource,/obRequired: false/);
 });
 
 test('ICT Month 4 context stays supportive and cannot replace the external sweep gate',()=>{
