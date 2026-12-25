@@ -849,6 +849,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   if(session==='LONDON_KILLZONE'||session==='NEW_YORK_AM_KILLZONE')confidence+=2;
   if(oneMinuteConfirmed)confidence+=1;
   // Chart patterns and conventional indicators remain display-only; they do not score a Pure ICT entry.
+  confidence=clamp(confidence,0,95);
   const targets=plan.targets.map(x=>round(x.price));
   const labels=plan.targets.map(x=>x.label);
   const targetRoles=plan.targets.map(x=>x.role||'EXTENSION');
