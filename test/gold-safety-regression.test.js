@@ -102,7 +102,9 @@ test('gold core entry contract uses external sweep plus M1 MSS retest and keeps 
  assert.match(ictSource,/executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD'/);
  assert.match(ictSource,/coreIctEntryReady/);
  assert.match(ictSource,/M1_MSS_CHOCH_CONFIRMED/);
- assert.match(ictSource,/if\(coreIctEntryReady\)confidence=Math\.max\(75,confidence\)/);
+ assert.match(ictSource,/confidenceIsProbability:false/);
+ assert.match(ictSource,/confidenceType:'ICT_HEURISTIC_SCORE'/);
+ assert.doesNotMatch(ictSource,/indicatorBias===side/);
  assert.match(ictSource,/FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY/);
  assert.doesNotMatch(ictSource,/waiting for external sweep \+ shift \+ FVG/);
  assert.match(confluenceSource,/h4SwingHigh/);
@@ -203,7 +205,7 @@ test('external ICT sweep remains armed through the same trading session instead 
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD/);
  assert.match(ictSource,/sweep retained; waiting for closed M1 MSS\/CHoCH/);
- assert.match(ictSource,/closed M1 MSS\/CHoCH confirmed; waiting for M1 retest\/hold/);
+ assert.match(ictSource,/M1 MSS\/CHoCH and displacement confirmed; waiting for M1 retest\/hold/);
  assert.match(uiSource,/تم حفظ '\+sweepLabel\+' sweep — ننتظر closed M1 MSS\/CHoCH/);
  assert.match(uiSource,/M1 MSS\/CHoCH مؤكد — ننتظر M1 Retest\/Hold/);
 });
