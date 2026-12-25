@@ -88,7 +88,7 @@ test('ICT-only gold setups cannot originate from internal liquidity sweeps',()=>
 test('confluence wrapper and Telegram require the external ICT contract',()=>{
  const confluenceSource=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
  const telegramV3=fs.readFileSync(new URL('../telegram-xau-bot-v3.js',import.meta.url),'utf8');
- assert.match(confluenceSource,/ICT_ONLY_EXTERNAL_LIQUIDITY/);
+ assert.match(confluenceSource,/ICT_EXTERNAL_M1_UNIFIED_V1/);
  assert.match(confluenceSource,/externalSweepValid/);
  assert.match(confluenceSource,/analyzeIctModel\(samples,rawPrice,now,higherTimeframes\)/);
  assert.match(telegramV3,/s\?\.tradeState\?\.active===true/);
@@ -201,7 +201,7 @@ test('external ICT sweep remains armed through the same trading session instead 
  assert.match(ictSource,/recentSweeps\(m1,side,levels,24,m1Lookback\)/);
  assert.match(ictSource,/now-x\.t<=EXTERNAL_SWEEP_TTL_MS/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH/);
- assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> WAIT_M1_RETEST_HOLD/);
+ assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD/);
  assert.match(ictSource,/sweep retained; waiting for closed M1 MSS\/CHoCH/);
  assert.match(ictSource,/closed M1 MSS\/CHoCH confirmed; waiting for M1 retest\/hold/);
  assert.match(uiSource,/تم حفظ '\+sweepLabel\+' sweep — ننتظر closed M1 MSS\/CHoCH/);
