@@ -250,7 +250,7 @@ test('confirmed XAU lifecycle has one authoritative state across engine agents s
  assert.match(agentSource,/ict\?\.sequence1\?\.firstMss/);
  assert.match(agentSource,/ict\?\.m1MssRetest\?\.confirmed/);
  assert.match(siteSource,/CONFIRMED '\+activeSide\+' • ENTRY ACTIVE/);
- assert.match(siteSource,/m1FvgRetest/);
+ assert.match(siteSource,/m1MssRetest/);
  assert.match(siteSource,/CONFIRMED • MANUAL\/TELEGRAM/);
  assert.match(telegramSource,/mirrorWindowOpen\(s,now\)/);
  assert.doesNotMatch(telegramSource,/eligibleNewTrade=!tradeLock\.active&&startedThisRun\(s\)/);
