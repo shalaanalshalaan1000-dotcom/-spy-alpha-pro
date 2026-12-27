@@ -40,6 +40,9 @@ source=source.replace("function terminalMessage(t){","function terminalMessage(t
 source=source.replaceAll("await sendTradeManagement(s);","/* Independent model management notices suppressed; only server-owned TP/SL lifecycle is sent. */");
 source=source.replace("TP/SL + STOP/CONTINUE management alerts=on","authoritative TP/SL lifecycle only");
 
+source=source.replace("||liveReward/liveRisk<MIN_LIVE_RR","");
+source=source.replaceAll("min-live-RR=","mirror-only score metadata=");
+source=source.replaceAll("5m-close=engine-confirmed","M1 close/hold=engine-confirmed");
 // Commands are handled by the HTTPS webhook on the public site. Long polling via getUpdates
 // causes 409 conflicts during Render zero-downtime deploy overlap, so it is disabled here.
 const commandLoop="  (async function commands(){await botCommandLoop();})();";

@@ -493,5 +493,14 @@ source=source.replace('parsed<=now+5000?parsed:now','parsed<=now+5000?parsed:NaN
 // Explicitly record provider quote approximations, not actual Exness fills.
 source=source.replaceAll("priceProvider:q.provider,lockedTargets:true","priceProvider:q.provider,priceBasis:'OANDA_INDICATIVE_QUOTE_NOT_BROKER_FILL',lockedTargets:true");
 source=source.replaceAll("minConfidence:MIN_CONFIDENCE","minConfidence:0,scoreRole:'HEURISTIC_ADVISORY_ONLY'");
+// A candidate is never a trade: recompute strict M5 and M1 evidence on each observation.
+source=source.replace("let model=gatedModel;try{model=stabilizeCandidateModel(gatedModel,q,now);}catch(e){console.error('[candidate-lock-error]',e?.stack||e);}","const model=gatedModel;state.candidateLock=null;state.candidateLockBucket=null;");
+source=source.replace("&&Number(m.confidence)>=MIN_CONFIDENCE","");
+source=source.replace("&&Number(model.confidence)>=MIN_CONFIDENCE","");
+source=source.replace("const side=m.candidateAction,p=entryPx(side,q),lo=n(m.entryLow),hi=n(m.entryHigh);","if(m.setupId&&performanceJournal.hasSetup(m.setupId)){state.lastEntryGuard={atMs:now,reason:'ICT_SETUP_ALREADY_RECORDED'};return;}const side=m.candidateAction,p=entryPx(side,q),lo=n(m.entryLow),hi=n(m.entryHigh);");
+source=source.replace("const lotSizing=goldLotSizing(p,sl);","const lotSizing={stopDistance:Math.abs(p-sl),riskAdvisoryOnly:true,recommendedLot:null};");
+source=source.replace(" → displaced M5 swing MSS → retest/hold; FVG/OB support; confidence", " → M5 structural direction → closed M1 MSS/displacement → retest/hold; FVG/OB optional; heuristic score");
+source=source.replace("; lot \${lotSizing.recommendedLot||0}", "");
+source=source.replace("site-signal-noai-v75-mfe-protection-audit","site-signal-noai-v76-pure-gold-m15-m30-m5-m1");
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);

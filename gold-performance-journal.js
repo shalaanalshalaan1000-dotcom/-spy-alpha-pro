@@ -85,5 +85,5 @@ export function createPerformanceJournal({
       persistence:{mode:process.env.GOLD_TRADE_JOURNAL_PATH?'CONFIGURED_PATH':'EPHEMERAL_LOCAL',lastSavedAt,error:persistenceError}};
   }
   load();
-  return {record,importRows,snapshot};
+  return {record,importRows,snapshot,hasSetup:id=>[...rows.values()].some(row=>row.setupId===id)};
 }
