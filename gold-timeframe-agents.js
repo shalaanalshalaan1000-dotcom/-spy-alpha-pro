@@ -81,21 +81,17 @@ export function buildGoldTimeframeAgents(source={}, now=Date.now()) {
   const raw1m=bars('M1','m1','1m','oneMinute','candlesM1');
   const raw5m=bars('M5','m5','5m','candlesM5');
   const raw15m=bars('M15','m15','15m','candlesM15');
-  const raw30m=bars('M30','m30','30m','candlesM30');
   const raw1h=bars('H1','h1','1h','60m','candlesH1');
-  const raw4h=bars('H4','h4','4h','240m','candlesH4');
-  const norm1=normalize(raw1m), norm15=normalize(raw15m), norm30=normalize(raw30m), norm1h=normalize(raw1h), norm4h=normalize(raw4h);
+  const norm1=normalize(raw1m), norm15=normalize(raw15m), norm5=normalize(raw5m), norm1h=normalize(raw1h);
   // Build missing timeframes only from available lower-timeframe candles; current partial buckets are excluded.
   const bars15=norm15.length?raw15m:(norm1.length>=30?aggregate(norm1,15*60*1000,now):[]);
-  const bars30=norm30.length?raw30m:(normalize(bars15).length>=4?aggregate(normalize(bars15),30*60*1000,now):(norm1.length>=60?aggregate(norm1,30*60*1000,now):[]));
+  const bars5=norm5.length?raw5m:(norm1.length>=10?aggregate(norm1,5*60*1000,now):[]);
   const bars1h=norm1h.length?raw1h:(norm1.length>=120?aggregate(norm1,60*60*1000,now):[]);
-  const bars4h=norm4h.length?raw4h:(normalize(bars1h).length>=8?aggregate(normalize(bars1h),4*60*60*1000,now):(norm1.length>=480?aggregate(norm1,4*60*60*1000,now):[]));
   const levels=ict.levels||{};
   const agents={
-    H4:evaluate('H4',bars4h,{high:levels.h4SwingHigh,low:levels.h4SwingLow},now),
     H1:evaluate('H1',bars1h,{high:levels.h1SwingHigh,low:levels.h1SwingLow},now),
-    M30:evaluate('M30',bars30,{},now),
     M15:evaluate('M15',bars15,{high:levels.m15SwingHigh,low:levels.m15SwingLow},now),
+    M5:evaluate('M5',bars5,{},now),
     M1:evaluate('M1',raw1m,{},now)
   };
   return {model:'GOLD_INDEPENDENT_TIMEFRAME_AGENTS_V1',advisoryOnly:true,canCreateSignal:false,canChangeTradeGate:false,timeframes:agents,updatedAt:new Date(now).toISOString(),note:'Each agent uses its own closed candles. Missing candle data remains INSUFFICIENT_DATA; no MSS is copied from another timeframe.'};

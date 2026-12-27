@@ -1,4 +1,4 @@
-name: Validate gold and BTC confluence engines
+name: Validate active gold-only production runtime
 
 on:
   push:
@@ -20,13 +20,17 @@ on:
       - 'site-indicator-start.js'
       - 'telegram-xau-bot-v2.js'
       - 'telegram-xau-bot-v3.js'
-      - 'btc-ict-engine.js'
-      - 'test/btc-ict-confirmation.test.js'
-      - 'btc-dol-map.js'
       - 'gold-session-entry-policy.js'
       - 'gold-liquidity-window.js'
-      - 'btc-telegram-bot.js'
       - 'render-start.js'
+      - 'package.json'
+      - 'trade-journal.js'
+      - 'gold-performance-journal.js'
+      - 'gold-runtime-authority.js'
+      - 'gold-strategy-contract.js'
+      - 'test/gold-strategy-contract.test.js'
+      - 'test/gold-performance-journal.test.js'
+      - 'test/gold-only-runtime.test.js'
       - '.github/workflows/validate-confluence.yml'
   pull_request:
     paths:
@@ -50,13 +54,17 @@ on:
       - 'site-indicator-start.js'
       - 'telegram-xau-bot-v2.js'
       - 'telegram-xau-bot-v3.js'
-      - 'btc-ict-engine.js'
-      - 'test/btc-ict-confirmation.test.js'
-      - 'btc-dol-map.js'
       - 'gold-session-entry-policy.js'
       - 'gold-liquidity-window.js'
-      - 'btc-telegram-bot.js'
       - 'render-start.js'
+      - 'package.json'
+      - 'trade-journal.js'
+      - 'gold-performance-journal.js'
+      - 'gold-runtime-authority.js'
+      - 'gold-strategy-contract.js'
+      - 'test/gold-strategy-contract.test.js'
+      - 'test/gold-performance-journal.test.js'
+      - 'test/gold-only-runtime.test.js'
       - 'render.yaml'
       - '.github/workflows/validate-confluence.yml'
 
@@ -81,17 +89,13 @@ jobs:
           node --check site-indicator-start.js
           node --check telegram-xau-bot-v2.js
           node --check telegram-xau-bot-v3.js
-          node --check btc-ict-engine.js
-          node --check btc-dol-map.js
           node --check gold-liquidity-window.js
           node --check gold-session-entry-policy.js
-          node --check btc-telegram-bot.js
           node --check render-start.js
       - name: Validate XAU agent regression tests
         run: node --test test/gold-agent-orchestrator.test.js test/gold-trade-audit.test.js test/gold-tp1-midpoint.test.js test/gold-liquidity-hunt.test.js
       - name: Validate confluence module imports
         run: |
           node -e "import('./gold-confluence-model.js').then(m=>{if(typeof m.analyzeGoldSignal!=='function')process.exit(1)})"
-          node -e "import('./btc-ict-engine.js').then(m=>{if(typeof m.getBtcSignal!=='function'||typeof m.analyzeBtcIct!=='function')process.exit(1)})"
-      - name: Run full regression suite (includes unrelated BTC baseline)
+      - name: Run full active gold-only regression suite (legacy BTC separately archived)
         run: npm test

@@ -48,6 +48,8 @@ export function liquidityHuntRetest(bars,side,event,atrValue,sweepExtreme=null){
   // Retest must occur after the MSS candle has closed; a second completed candle
   // must then demonstrate that price is holding the reclaimed/broken level.
   const later=bars.filter(b=>Number.isFinite(Number(b.t))&&b.t>=eventCloseT);
+  const span=Number(event.closeT)-Number(event.t);
+  let confirmed=null;
   for(let i=0;i<later.length;i++){
     const b=later[i];
     if(Number.isFinite(sweepExtreme)&&(side==='BUY'?b.low<sweepExtreme:b.high>sweepExtreme))return {...blank,invalidated:true};
@@ -56,13 +58,13 @@ export function liquidityHuntRetest(bars,side,event,atrValue,sweepExtreme=null){
     const retestHeld=side==='BUY'?b.close>level:b.close<level;
     if(!touch||!retestHeld||i>=11)continue;
     const hold=later[i+1];
-    if(!hold)continue;
+    if(!hold||!(span>0)||hold.t-b.t!==span)continue;
     if(Number.isFinite(sweepExtreme)&&(side==='BUY'?hold.low<sweepExtreme:hold.high>sweepExtreme))return {...blank,invalidated:true};
     const holdClose=side==='BUY'?hold.close>level:hold.close<level;
     const holdRange=side==='BUY'?hold.low>=level-tolerance*1.5:hold.high<=level+tolerance*1.5;
-    if(holdClose&&holdRange)return {confirmed:true,level,t:b.t,holdT:hold.t,open:b.open,high:b.high,low:b.low,close:b.close,holdClose:hold.close,tolerance};
+    if(holdClose&&holdRange&&!confirmed)confirmed={confirmed:true,level,t:b.t,holdT:hold.t,open:b.open,high:b.high,low:b.low,close:b.close,holdClose:hold.close,tolerance};
   }
-  return blank;
+  return confirmed||blank;
 }
 
 export function sessionHuntMss(source,side,level,afterT,currentBarT){

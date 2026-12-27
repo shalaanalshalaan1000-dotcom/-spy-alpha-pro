@@ -442,5 +442,56 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
   if(!source.includes(healthAnchor))throw new Error('M1 health metadata anchor missing');
   source=source.replace(healthAnchor,"require1mConfirm:REQUIRE_1M_CONFIRM,m1IctExecutionGateRequired:true,m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',lastEntryGuard:state.lastEntryGuard");
 }
+
+// Monday XAU signal journal: isolate prior records, preserve lifecycle across process restarts,
+// and never claim broker fills or durability without a configured storage volume.
+{
+  source="import { createPerformanceJournal, JOURNAL_EPOCH } from './gold-performance-journal.js';\n"+source;
+  const stateEnd="openSessionKey:null,openSessionSignalCount:0,higherTimeframes:{D1:[],D2:[],W1:[],MN1:[]}};";
+  if(!source.includes(stateEnd))throw new Error('journal state anchor missing');
+  source=source.replace(stateEnd,stateEnd+"\nconst performanceJournal=createPerformanceJournal();");
+  source=source.replace('function maybeCreate(m,q,now){','function maybeCreate(m,q,now){if(now<Date.parse(JOURNAL_EPOCH))return;');
+  const create="state.dailySignalCount+=1;state.lastSignalAtMs=now;state.candidateLock=null;state.candidateLockBucket=null;";
+  if(!source.includes(create))throw new Error('journal create anchor missing');
+  source=source.replace(create,create+"persistActiveTradeState(now,true);");
+  const close="state.signal=null;clearPersistedActiveTradeState();";
+  if(!source.includes(close))throw new Error('journal close anchor missing');
+  source=source.replace(close,"state.lastTerminal.status='CLOSED';state.lastTerminal.tradeState={...(state.lastTerminal.tradeState||{}),active:false,status:'CLOSED',lifecycle:'CLOSED'};performanceJournal.record(state.lastTerminal);"+close);
+  const activePersist="lastActivePersistAt=now;return true;";
+  if(!source.includes(activePersist))throw new Error('journal active update anchor missing');
+  source=source.replace(activePersist,"lastActivePersistAt=now;performanceJournal.record(state.signal);return true;");
+  // A stop reports the executable quote observed by this engine, rather than claiming a broker fill at the stop.
+  source=source.replace("return close('SL',s.stopLoss,now,","return close('SL',p,now,");
+  const journalStart=source.indexOf('function journal(){'),journalEnd=source.indexOf('const server=http.createServer',journalStart);
+  if(journalStart<0||journalEnd<0)throw new Error('journal API anchor missing');
+  source=source.slice(0,journalStart)+"function journal(){return {...performanceJournal.snapshot(state.signal),build:BUILD};}\n"+source.slice(journalEnd);
+  // Best effort copy from previous instance on deploy, before new records begin.
+  const bootAnchor="async function bootGoldEngine(){restoreLocalActiveTradeState();";
+  if(!source.includes(bootAnchor))throw new Error('journal boot anchor missing');
+  source=source.replace(bootAnchor,"async function bootGoldEngine(){if(HANDOFF_BASE_URL){try{const r=await fetch(HANDOFF_BASE_URL+'/api/performance/journal',{cache:'no-store',signal:AbortSignal.timeout(3500)});if(r.ok){const old=await r.json();performanceJournal.importRows(old.trades);}}catch(e){console.warn('[journal-handoff]',e?.message||e);}}restoreLocalActiveTradeState();");
+  const health="m1IctExecutionGateRequired:true,";
+  source=source.replace(health,"journalState:performanceJournal.snapshot(state.signal).persistence,journalEpoch:performanceJournal.snapshot(state.signal).epoch,"+health);
+}
+
+// Use the model's closed OHLC chronology once: do not independently reconstruct
+// retests from close-only samples, which could veto a valid wick retest or accept stale setups.
+{
+ const a=source.indexOf('function coreIctRetestExecutionAccepted('),b=source.indexOf('function maybeCreate(',a);
+ if(a<0||b<0)throw new Error('core ICT authoritative retest anchors missing');
+ source=source.slice(0,a)+`function coreIctRetestExecutionAccepted(m,p,now=Date.now()){const ict=m?.ict||{},side=m?.candidateAction,mss=ict?.sequence1?.firstMss,sweep=ict?.legSweep||ict?.sweep,r=ict?.m1MssRetest,sweepT=n(sweep?.t),mssT=n(mss?.closeT),level=n(mss?.level),retestT=n(r?.t),holdT=n(r?.holdT),extreme=n(sweep?.extreme);if(!['BUY','SELL'].includes(side)||![15,30].includes(sweep?.tf)||ict.dir5!==(side==='BUY'?1:-1)||!ict.hasSweep||!ict.coreIctEntryReady||!ict.hasDisplacement||!mss?.mss||!r?.confirmed||r.invalidated||[sweepT,mssT,level,retestT,holdT,p].some(v=>v==null)||mssT<=sweepT||retestT<mssT||holdT!==retestT+60000||holdT+60000>now||now-holdT-60000>120000)return false;if(extreme!=null&&(side==='BUY'?p<=extreme:p>=extreme))return false;const entry=n(m.entry),tp1=n(m.target1),path=entry!=null&&tp1!=null?Math.abs(tp1-entry):0,travel=entry!=null?(side==='BUY'?p-entry:entry-p):0,consumed=path>0?Math.max(0,travel)/path:0;return consumed<.90?{timeframe:'M1',confirmation:'EXTERNAL_SWEEP_M1_MSS_M1_RETEST_HOLD',mssT,sweepT,retestT,holdT,level,ageMs:now-holdT-60000,pathConsumed:round(consumed,3)}:false;}\n`+source.slice(b);
+ // Only the authoritative engine closes the current trade after a completely new opposite sequence.
+ const createAnchor="if(!state.signal)maybeCreate(model,q,now);";
+ if(!source.includes(createAnchor))throw new Error('opposite ICT exit anchor missing');
+ source=source.replace(createAnchor,"if(state.signal&&model.candidateAction!==state.signal.side&&coreIctRetestExecutionAccepted(model,exitPx(state.signal.side,q),now)){const oppositeSweep=n(model?.ict?.legSweep?.t??model?.ict?.sweep?.t);if(oppositeSweep!=null&&oppositeSweep>=state.signal.issuedAtMs)close('OPPOSITE_ICT_M1',exitPx(state.signal.side,q),now,{stopType:'OPPOSITE_CONFIRMED_ICT'});}if(!state.signal&&state.lastTerminal?.closedAtMs!==now)maybeCreate(model,q,now);");
+}
+// Trade score, session participation and model bias are informational, not independent entry gates.
+source=source.replaceAll("||Number(m.confidence)<MIN_CONFIDENCE","");
+source=source.replace("if(!activityGate.allowNewEntry){state.lastEntryGuard={atMs:now,reason:activityGate.reason,session:activityGate.session,marketMode:'THIN_ACTIVITY_READ_ONLY',goldLiquidity:activityGate};return;}","/* participation proxy advisory; fresh quote and complete ICT structure remain required */");
+source=source.replace("if(!state.signal)maybeCreate(model,q,now);","if(!state.signal&&state.lastTerminal?.closedAtMs!==now)maybeCreate(model,q,now);");
+// Do not translate an undated quote into a fresh market observation.
+source=source.replace('parsed<=now+5000?parsed:now','parsed<=now+5000?parsed:NaN');
+// Explicitly record provider quote approximations, not actual Exness fills.
+source=source.replaceAll("priceProvider:q.provider,lockedTargets:true","priceProvider:q.provider,priceBasis:'OANDA_INDICATIVE_QUOTE_NOT_BROKER_FILL',lockedTargets:true");
+source=source.replaceAll("minConfidence:MIN_CONFIDENCE","minConfidence:0,scoreRole:'HEURISTIC_ADVISORY_ONLY'");
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);

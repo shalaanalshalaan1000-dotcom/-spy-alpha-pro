@@ -207,7 +207,8 @@ test('external ICT sweep remains armed through the same trading session instead 
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  const uiSource=fs.readFileSync(new URL('../gold-site-ui-start.js',import.meta.url),'utf8');
  assert.match(ictSource,/GOLD_EXTERNAL_SWEEP_TTL_MS\|\|12\*60\*60_000/);
- assert.match(ictSource,/recentSweeps\(m1,side,levels,24,m1Lookback\)/);
+ assert.match(ictSource,/externalRangeSweeps\(m15,side,15,now,m15Lookback\)/);
+ assert.match(ictSource,/externalRangeSweeps\(m30,side,30,now,m30Lookback\)/);
  assert.match(ictSource,/now-x\.t<=EXTERNAL_SWEEP_TTL_MS/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD/);
@@ -290,14 +291,15 @@ test('authoritative ACTIVE trade state survives worker restart and Render deploy
 test('stale external sweep is invalidated by closed M1 price action beyond the swept level',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  assert.match(ictSource,/function sweepStillValid\(m1,side,sweep,atr1\)/);
- assert.match(ictSource,/side==='SELL'\?Number\(b\.close\)>Number\(sweep\.level\)\+tolerance:Number\(b\.close\)<Number\(sweep\.level\)-tolerance/);
+ assert.match(ictSource,/Number\(b\.close\)>Number\(sweep\.level\)\+tolerance\|\|Number\(b\.high\)>Number\(sweep\.extreme\)/);
+ assert.match(ictSource,/Number\(b\.close\)<Number\(sweep\.level\)-tolerance\|\|Number\(b\.low\)<Number\(sweep\.extreme\)/);
  assert.match(ictSource,/sweepStillValid\(m1,side,x,atr1\)/);
 });
 
 test('fresh external sweep with M1 MSS outranks older setup while M1 retest is pending',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  assert.match(ictSource,/const firstMss=seq1\?\.firstMss\?\?null/);
- assert.match(ictSource,/\(complete\?1000:0\)/);
+ assert.match(ictSource,/complete&&now-\(retest\.holdT\+60000\)<=120000\?2000:complete\?1000:0/);
  assert.match(ictSource,/const armedReversalWinner=\[buy5Preview,sell5Preview\]/);
  assert.match(ictSource,/\.filter\(x=>x\.freshSweep&&x\.seq1\?\.firstMss\)/);
  assert.match(ictSource,/reversalWinner\?\?armedReversalWinner\?\?\(trendWinner/);

@@ -1,0 +1,24 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+import {createPerformanceJournal,JOURNAL_EPOCH} from '../gold-performance-journal.js';
+import {goldRuntimeRole} from '../gold-runtime-authority.js';
+const epoch=Date.parse(JOURNAL_EPOCH);
+test('new Monday journal excludes historical trades, deduplicates, restores and never invents closes',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'xau-journal-test-'));try{
+  const filename=path.join(dir,'journal.json'),j=createPerformanceJournal({filename});
+  const old={signalId:'XAU-old',side:'BUY',issuedAtMs:epoch-1,status:'CLOSED',entry:100,originalStopLoss:95,exitPrice:110};
+  const active={...old,signalId:'XAU-new',issuedAtMs:epoch,status:'ACTIVE',exitPrice:null};
+  j.record(old);j.record(active);
+  assert.equal(j.snapshot(active).archiveCount,1);assert.equal(j.snapshot(active).closed,0);assert.equal(j.snapshot(active).active.signalId,'XAU-new');
+  assert.equal(createPerformanceJournal({filename}).snapshot().unresolved,1);
+  j.record({...active,status:'CLOSED',exitPrice:110,closedAtMs:epoch+100});
+  j.record(active);const result=createPerformanceJournal({filename}).snapshot();
+  assert.equal(result.closed,1);assert.equal(result.netR,2);assert.equal(result.wins,1);assert.equal(result.trades.length,1);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('only canonical Render service can write signals; unknown Render deployment fails read-only',()=>{
+ assert.equal(goldRuntimeRole({RENDER_EXTERNAL_HOSTNAME:'spy-alpha-pro-1.onrender.com'}),'PRIMARY');
+ assert.equal(goldRuntimeRole({RENDER_EXTERNAL_HOSTNAME:'spy-alpha-pro.onrender.com',GOLD_RUNTIME_ROLE:'PRIMARY'}),'READ_ONLY');
+ assert.equal(goldRuntimeRole({RENDER:'true'}),'READ_ONLY');
+ assert.equal(goldRuntimeRole({}),'PRIMARY');
+});

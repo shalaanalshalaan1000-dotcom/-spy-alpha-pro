@@ -71,11 +71,11 @@ test('full ICT and confluence engines reject an M5-only MSS and wait for the M1 
   const ht={D1:[{t:now-172800000,open:100,high:110,low:90,close:104},{t:now-86400000,open:104,high:111,low:98,close:99.5}],
     W1:[{t:now-1209600000,open:100,high:120,low:80,close:105},{t:now-604800000,open:105,high:111,low:90,close:99}]};
   const pending=analyzeIct(samples.slice(0,-5),98.5,now-span,ht);
-  assert.equal(pending.status,'WAIT');assert.equal(pending.ict.executionStage,'WAIT_M1_MSS_CHOCH');
+  assert.equal(pending.status,'WAIT');assert.equal(pending.ict.executionStage,'WAIT_EXTERNAL_SWEEP');
   for(const analyze of [analyzeIct,analyzeWrapped]){
     const x=analyze(samples,99.5,now,ht);
-    assert.equal(x.status,'WAIT');assert.equal(x.ict.executionStage,'WAIT_M1_MSS_CHOCH');
-    assert.equal(x.ict.legSweep.name,'pdh');
+    assert.equal(x.status,'WAIT');assert.equal(x.ict.executionStage,'WAIT_EXTERNAL_SWEEP');
+    assert.equal(x.ict.legSweep,null,'M5-only named liquidity is not a closed M15/M30 external event');
     assert.equal(x.ict.coreIctEntryReady,false);
   }
 });

@@ -29,6 +29,17 @@ for (const [from, to] of replacements) {
   source = source.replace(from, to);
 }
 
+// Only the server-owned XAU signal may emit directional trade messages.
+// Session levels remain available via the /sessions read-only command.
+source=source.replace("const SESSION_LEVEL_ALERTS_ENABLED=String(process.env.TELEGRAM_SESSION_LEVEL_ALERTS_ENABLED||'true').toLowerCase()!=='false';","const SESSION_LEVEL_ALERTS_ENABLED=false;");
+source=source.replace('sizing=lotSizingLines(entry,sl)','sizing=[]');
+source=source.replace("const htfLine='🧭 HTF:", "const htfLine='🧭 HTF:"); // older message replacement uses same authoritative data
+source=source.replaceAll('M5 MSS/displacement → retest/hold','closed M1 MSS/displacement → later M1 retest/hold');
+source=source.replace("await maybeSendSessionOpenAlert(now);","if(!tradeLock.active && !isConfirmedActive(s))await maybeSendSessionOpenAlert(now);");
+source=source.replace("function terminalMessage(t){","function terminalMessage(t){if(t?.outcome==='OPPOSITE_ICT_M1')return '⛔ XAUUSD — confirmed opposite ICT M1 sequence; current site signal closed. Exit: '+n(t.exitPrice);");
+source=source.replaceAll("await sendTradeManagement(s);","/* Independent model management notices suppressed; only server-owned TP/SL lifecycle is sent. */");
+source=source.replace("TP/SL + STOP/CONTINUE management alerts=on","authoritative TP/SL lifecycle only");
+
 // Commands are handled by the HTTPS webhook on the public site. Long polling via getUpdates
 // causes 409 conflicts during Render zero-downtime deploy overlap, so it is disabled here.
 const commandLoop="  (async function commands(){await botCommandLoop();})();";

@@ -11,7 +11,7 @@ test('tomorrow outlook is bullish only when HTF context aligns',()=>{
   assert.equal(out.bias,'BUY');
   assert.equal(out.mode,'ADVISORY_ONLY');
   assert.equal(out.liquidityTarget.price,4180);
-  assert.equal(out.noEntryWithoutM5,true);
+  assert.equal(out.noEntryWithoutM1,true);
 });
 
 test('W1/D1 conflict forces conditional balanced outlook',()=>{

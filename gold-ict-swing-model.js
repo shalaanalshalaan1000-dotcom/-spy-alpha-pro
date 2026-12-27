@@ -1,3 +1,4 @@
+import {externalRangeEdge, externalRangeSweeps, m5StructureDirection} from './gold-strategy-contract.js';
 // Reuse ICU state across polling calls; formatting options remain identical.
 const NY_CONTEXT_FORMATTER=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 import {liquidityHuntSequence, liquidityHuntRetest} from './gold-liquidity-hunt.js';
@@ -27,8 +28,8 @@ function aggregate(bars,minutes){
   const span=minutes*60000,buckets=new Map();
   for(const b of bars){
     const key=Math.floor(b.t/span)*span,old=buckets.get(key);
-    if(!old)buckets.set(key,{t:key,open:b.open,high:b.high,low:b.low,close:b.close});
-    else{old.high=Math.max(old.high,b.high);old.low=Math.min(old.low,b.low);old.close=b.close;}
+    if(!old)buckets.set(key,{t:key,open:b.open,high:b.high,low:b.low,close:b.close,count:1});
+    else{old.count++;old.high=Math.max(old.high,b.high);old.low=Math.min(old.low,b.low);old.close=b.close;}
   }
   return [...buckets.values()].sort((a,b)=>a.t-b.t);
 }
@@ -411,16 +412,15 @@ function recentSweeps(bars,side,levels,limit=12,lookbackBars=120){
 function sweepStillValid(m1,side,sweep,atr1){
   if(!sweep||!['BUY','SELL'].includes(side))return false;
   const tolerance=Math.max(.15,(Number(atr1)||1)*.08);
-  const later=(Array.isArray(m1)?m1:[]).filter(b=>Number(b.t)>Number(sweep.t));
-  const invalidated=later.some(b=>side==='SELL'?Number(b.close)>Number(sweep.level)+tolerance:Number(b.close)<Number(sweep.level)-tolerance);
+  const later=(Array.isArray(m1)?m1:[]).filter(b=>Number(b.t)>=Number(sweep.closeT??(sweep.t+sweep.tf*60000)));
+  const invalidated=later.some(b=>side==='SELL'?(Number(b.close)>Number(sweep.level)+tolerance||Number(b.high)>Number(sweep.extreme)):(Number(b.close)<Number(sweep.level)-tolerance||Number(b.low)<Number(sweep.extreme)));
   return !invalidated;
 }
-function selectSweepSequence({m1,m5,m15,side,levels,atr1,atr5,atr15,now}){
-  const ttlMinutes=Math.ceil(EXTERNAL_SWEEP_TTL_MS/60_000),m1Lookback=Math.max(120,ttlMinutes),m5Lookback=Math.max(72,Math.ceil(ttlMinutes/5)),m15Lookback=Math.max(32,Math.ceil(ttlMinutes/15));
+function selectSweepSequence({m1,m5,m15,m30,side,levels,atr1,atr5,atr15,now}){
+  const ttlMinutes=Math.ceil(EXTERNAL_SWEEP_TTL_MS/60_000),m15Lookback=Math.max(32,Math.ceil(ttlMinutes/15)),m30Lookback=Math.max(24,Math.ceil(ttlMinutes/30));
   const rows=[
-    ...recentSweeps(m5,side,levels,18,m5Lookback).map(x=>({...x,tf:5})),
-    ...recentSweeps(m1,side,levels,24,m1Lookback).map(x=>({...x,tf:1})),
-    ...recentSweeps(m15,side,levels,10,m15Lookback).map(x=>({...x,tf:15}))
+    ...externalRangeSweeps(m15,side,15,now,m15Lookback),
+    ...externalRangeSweeps(m30,side,30,now,m30Lookback)
   ].filter(x=>now-x.t>=0&&now-x.t<=EXTERNAL_SWEEP_TTL_MS&&sweepStillValid(m1,side,x,atr1));
   let best=null;
   for(const sweep of rows){
@@ -428,9 +428,10 @@ function selectSweepSequence({m1,m5,m15,side,levels,atr1,atr5,atr15,now}){
     // Execution is exclusively M1 after the external sweep. M5 sequence data remains context only.
     const firstMss=seq1?.firstMss??null;
     const firstDisplacement=seq1?.firstDisplacement??null;
-    const complete=Boolean(firstMss&&firstDisplacement),progress=(firstMss?1:0)+(firstDisplacement?1:0);
+    const retest=firstMss?liquidityHuntRetest(m1,side,firstMss,atr1,sweep.extreme):null;
+    const complete=Boolean(firstMss&&firstDisplacement&&retest?.confirmed),progress=(firstMss?1:0)+(firstDisplacement?1:0);
     const named=Boolean(sweep?.liquidityClass==='EXTERNAL'),ageMin=Math.max(0,(now-sweep.t)/60000);
-    const quality=(complete?1000:0)+progress*120+(named?28:0)+(sweep.tf===15?12:sweep.tf===5?8:3)-ageMin*.08;
+    const quality=(complete&&now-(retest.holdT+60000)<=120000?2000:complete?1000:0)+progress*120+(named?28:0)+(sweep.tf===30?12:10)-ageMin*.08;
     const candidate={sweep,seq5,seq1,firstMss,firstDisplacement,complete,m5Armed:false,quality};
     if(!best||candidate.quality>best.quality||(candidate.quality===best.quality&&sweep.t>best.sweep.t))best=candidate;
   }
@@ -534,13 +535,14 @@ function choosePoi(side,fvg,ob,range){
 function targetPlan(side,entry,stop,levels,m1,m5,m15,h1,h4,atr1,atr5){
   const risk=Math.abs(entry-stop); if(!(risk>0))return null;
   const pools=[
+    {label:'M15_RANGE_HIGH',price:levels.m15RangeHigh,tf:'M15'},{label:'M15_RANGE_LOW',price:levels.m15RangeLow,tf:'M15'},{label:'M30_RANGE_HIGH',price:levels.m30RangeHigh,tf:'M30'},{label:'M30_RANGE_LOW',price:levels.m30RangeLow,tf:'M30'},
     {label:'PWH',price:levels.pwh,tf:'W1'},{label:'PWL',price:levels.pwl,tf:'W1'},
     {label:'PDH',price:levels.pdh,tf:'D1'},{label:'PDL',price:levels.pdl,tf:'D1'},
     {label:'ASIA_HIGH',price:levels.asiaHigh,tf:'SESSION'},{label:'ASIA_LOW',price:levels.asiaLow,tf:'SESSION'},
     {label:'LONDON_HIGH',price:levels.londonHigh,tf:'SESSION'},{label:'LONDON_LOW',price:levels.londonLow,tf:'SESSION'},
     {label:'NY_AM_HIGH',price:levels.nyHigh,tf:'SESSION'},{label:'NY_AM_LOW',price:levels.nyLow,tf:'SESSION'}
   ];
-  const MIN_TARGET_MOVE=5;
+  const MIN_TARGET_MOVE=0;
   const priority=label=>/^H4_/.test(label)?0:/^H1_/.test(label)?1:/^M15_/.test(label)?2:/^PW[HL]$/.test(label)?0:/^PD[HL]$/.test(label)?1:/^ASIA_|^LONDON_|^NY_AM_/.test(label)?3:4;
   const liquiditySideOf=label=>/HIGH|PDH|PWH|EQH/i.test(String(label||''))?'BSL':/LOW|PDL|PWL|EQL/i.test(String(label||''))?'SSL':null;
   const requiredLiquiditySide=side==='BUY'?'BSL':'SSL';
@@ -616,12 +618,12 @@ export function month2RiskFramework(side,entry,stop,plan={}){
 }
 
 export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimeframes={}){
-  const price=n(rawPrice),m1all=minuteBars(samples),m5all=aggregate(m1all,5),m15all=aggregate(m1all,15),h1all=aggregate(m1all,60),h4all=aggregate(m1all,240);
-  const m1=closed(m1all,1,now),m5=closed(m5all,5,now),m15=closed(m15all,15,now),h1=closed(h1all,60,now),h4=closed(h4all,240,now);
-  const base={status:'COLLECTING',action:'WAIT',candidateAction:'WAIT',side:null,strategy:'ICT_LIQUIDITY_HUNT',confidence:0,price:round(price),entry:null,entryLow:null,entryHigh:null,stopLoss:null,target1:null,target2:null,target3:null,target4:null,targetLabels:[],riskReward:null,oneMinuteConfirmed:false,contextBias:'NEUTRAL',ict:null,sampleCount:samples.length,modelTimeframes:{liquidityMap:'H4 -> H1 -> M15',externalReferences:'PWH/PWL + PDH/PDL + Asia/London/New York High/Low',context:'MN1/W1/D1 liquidity-based bias (context only) + H4/H1',bias:'M15 liquidity/context',setup:'External liquidity sweep -> closed M1 MSS/CHoCH + displacement -> M1 retest/hold; FVG/OB/BOS context only',execution:'M1 MSS/CHoCH + displacement + retest/hold after external sweep',timing:'M1'},priceAction:null,technicalRead:null,updatedAt:new Date(now).toISOString(),reason:'ICT engine is collecting enough HTF history'};
+  const price=n(rawPrice),m1all=minuteBars(samples),m5all=aggregate(m1all,5),m15all=aggregate(m1all,15),m30all=aggregate(m1all,30),h1all=aggregate(m1all,60),h4all=aggregate(m1all,240);
+  const m1=closed(m1all,1,now),m5=closed(m5all,5,now).filter(b=>b.count===5),m15=closed(m15all,15,now).filter(b=>b.count===15),m30=closed(m30all,30,now).filter(b=>b.count===30),h1=closed(h1all,60,now),h4=closed(h4all,240,now);
+  const base={status:'COLLECTING',action:'WAIT',candidateAction:'WAIT',side:null,strategy:'ICT_LIQUIDITY_HUNT',confidence:0,price:round(price),entry:null,entryLow:null,entryHigh:null,stopLoss:null,target1:null,target2:null,target3:null,target4:null,targetLabels:[],riskReward:null,oneMinuteConfirmed:false,contextBias:'NEUTRAL',ict:null,sampleCount:samples.length,modelTimeframes:{liquidityMap:'H4 -> H1 -> M15',externalReferences:'PWH/PWL + PDH/PDL + Asia/London/New York High/Low',context:'MN1/W1/D1 liquidity-based bias (context only) + H4/H1',bias:'M5 closed structural direction; M15/M30 external range sweep',setup:'External liquidity sweep -> closed M1 MSS/CHoCH + displacement -> M1 retest/hold; FVG/OB/BOS context only',execution:'M1 MSS/CHoCH + displacement + retest/hold after external sweep',timing:'M1'},priceAction:null,technicalRead:null,updatedAt:new Date(now).toISOString(),reason:'ICT engine is collecting enough HTF history'};
   if(price==null||m1.length<120||m5.length<30||m15.length<20||h1.length<12||h4.length<3)return base;
 
-  const levels=sessionLevels(m15,now,higherTimeframes),session=activeSession(now),dir4=structureDirection(h4),dir1=structureDirection(h1),dir15=structureDirection(m15),month4Bias=liquidityBasedBias(higherTimeframes);
+  const levels=sessionLevels(m15,now,higherTimeframes),session=activeSession(now),dir4=structureDirection(h4),dir1=structureDirection(h1),dir15=structureDirection(m15),dir5=m5StructureDirection(m5),month4Bias=liquidityBasedBias(higherTimeframes);
   const h4Pivots=pivots(h4.slice(-60),2,2),h1Pivots=pivots(h1.slice(-80),2,2),m15Pivots=pivots(m15.slice(-96),2,2);
   levels.h4SwingHigh=h4Pivots.highs.at(-1)?.price??null;
   levels.h4SwingLow=h4Pivots.lows.at(-1)?.price??null;
@@ -629,6 +631,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   levels.h1SwingLow=h1Pivots.lows.at(-1)?.price??null;
   levels.m15SwingHigh=m15Pivots.highs.at(-1)?.price??null;
   levels.m15SwingLow=m15Pivots.lows.at(-1)?.price??null;
+  for(const [tf,bars] of [[15,m15],[30,m30]]){levels['m'+tf+'RangeHigh']=externalRangeEdge(bars,'SELL')?.level??null;levels['m'+tf+'RangeLow']=externalRangeEdge(bars,'BUY')?.level??null;}
   const rangeRows=h1.slice(-24),rangeHigh=hi(rangeRows),rangeLow=lo(rangeRows),equilibrium=Number.isFinite(rangeHigh)&&Number.isFinite(rangeLow)?(rangeHigh+rangeLow)/2:null;
   const location=equilibrium==null?'UNKNOWN':price<=equilibrium?'DISCOUNT':'PREMIUM';
   const atr1=atr(m1,14)||.25,atr5=atr(m5,14)||1,atr15=atr(m15,14)||2;
@@ -646,11 +649,11 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   // the engine does not wait for a slow 15m MSS after the move has already expanded.
   const build5Preview=side=>{
     const sign=side==='BUY'?1:-1,fvg=latestFvg(m5,side),dm=displacementAndMss(m5,side,atr5),bos=latestBos(m5,side);
-    const seqPick=selectSweepSequence({m1,m5,m15,side,levels,atr1,atr5,atr15,now});
+    const seqPick=selectSweepSequence({m1,m5,m15,m30,side,levels,atr1,atr5,atr15,now});
     const sweep=seqPick?.sweep??null,sweep5=sweep?.tf===5?sweep:null,sweep1=sweep?.tf===1?sweep:null;
     const namedSweep=Boolean(sweep?.liquidityClass==='EXTERNAL'),freshSweep=Boolean(sweep&&now-sweep.t>=0&&now-sweep.t<=EXTERNAL_SWEEP_TTL_MS);
     const seq5=seqPick?.seq5??null,seq1=seqPick?.seq1??null,firstMss=seqPick?.firstMss??null,firstDisplacement=seqPick?.firstDisplacement??null;
-    const m1Mss=seq1?.firstMss??null,m1Displacement=seq1?.firstDisplacement??null,m1Retest=m1Mss?m5RetestAfterMss(m1,side,m1Mss,atr1,sweep?.extreme):null,coreEntryReady=Boolean(freshSweep&&m1Mss&&m1Displacement&&m1Retest?.confirmed);
+    const m1Mss=seq1?.firstMss??null,m1Displacement=seq1?.firstDisplacement??null,m1Retest=m1Mss?m5RetestAfterMss(m1,side,m1Mss,atr1,sweep?.extreme):null,coreEntryReady=Boolean(freshSweep&&m1Mss&&m1Displacement&&m1Retest?.confirmed&&dir5===sign);
     const cisd5=cisdAfter(m5,side,sweep),cisd1=cisdAfter(m1,side,sweep);
     const cisd=[cisd5,cisd1].filter(x=>x?.confirmed).sort((a,b)=>(a.confirmT||Infinity)-(b.confirmT||Infinity))[0]??null;
     const ifvg5=inverseFvgAfterSweep(m5,side,sweep),ifvg1=inverseFvgAfterSweep(m1,side,sweep);
@@ -681,7 +684,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   let setup15=lowerTfWinner&&lowerTfWinner.score>=28
     ?(lowerTfWinner.side==='BUY'?buy15:sell15)
     :(buy15.tieScore>sell15.tieScore?buy15:sell15.tieScore>buy15.tieScore?sell15:(dir15===1?buy15:dir15===-1?sell15:dir1===1?buy15:dir1===-1?sell15:buy15));
-  if((!lowerTfWinner||lowerTfWinner.score<28)&&setup15.coreVotes<1&&dir15===0)return{...base,status:'WAIT',candidateAction:'WAIT',confidence:0,contextBias:dir1===1?'BUY':dir1===-1?'SELL':'NEUTRAL',ict:{dir4,dir1,dir15,levels,session,location,equilibrium:round(equilibrium),offSession,buy15:{coreVotes:buy15.coreVotes,structureAligned:buy15.structureAligned},sell15:{coreVotes:sell15.coreVotes,structureAligned:sell15.structureAligned},buy5Preview:{score:buy5Preview.score,freshSweep:buy5Preview.freshSweep,freshBos:buy5Preview.freshBos},sell5Preview:{score:sell5Preview.score,freshSweep:sell5Preview.freshSweep,freshBos:sell5Preview.freshBos}},reason:'ICT EXTERNAL WAIT: waiting for PWH/PWL, PDH/PDL or session High/Low liquidity event; M1/M5 internal swings cannot start a setup'};
+  if((!lowerTfWinner||lowerTfWinner.score<28)&&setup15.coreVotes<1&&dir15===0)return{...base,status:'WAIT',candidateAction:'WAIT',confidence:0,contextBias:dir1===1?'BUY':dir1===-1?'SELL':'NEUTRAL',ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,buy15:{coreVotes:buy15.coreVotes,structureAligned:buy15.structureAligned},sell15:{coreVotes:sell15.coreVotes,structureAligned:sell15.structureAligned},buy5Preview:{score:buy5Preview.score,freshSweep:buy5Preview.freshSweep,freshBos:buy5Preview.freshBos},sell5Preview:{score:sell5Preview.score,freshSweep:sell5Preview.freshSweep,freshBos:sell5Preview.freshBos}},reason:'ICT EXTERNAL WAIT: waiting for PWH/PWL, PDH/PDL or session High/Low liquidity event; M1/M5 internal swings cannot start a setup'};
 
   const side=setup15.side,trendSign=setup15.sign;
   const contextAligned=dir4===trendSign,biasAligned=dir1===trendSign,setupAligned=dir15===trendSign;
@@ -693,7 +696,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const bos15=latestBos(m15,side);
   // Execution hierarchy: keep the external sweep anchor for the configured TTL; invalidate it using post-sweep closed M1 price action.
   // A later micro-sweep must not erase an earlier sweep that already produced MSS/displacement.
-  const sweepState=selectSweepSequence({m1,m5,m15,side,levels,atr1,atr5,atr15,now});
+  const sweepState=selectSweepSequence({m1,m5,m15,m30,side,levels,atr1,atr5,atr15,now});
   const legSweep=sweepState?.sweep??null;
   const hasSweep=Boolean(legSweep);
   const sequence5=sweepState?.seq5??null;
@@ -703,7 +706,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const m5MssRetest={confirmed:false,sourceTf:'M1_ONLY_EXECUTION'};
   const m1MssRetest=sequence1?.firstMss?{...m5RetestAfterMss(m1,side,sequence1.firstMss,atr1,legSweep?.extreme),sourceTf:'M1'}:{confirmed:false,sourceTf:'M1'};
   // Entry authority requires the complete chronological sequence, including a later M1 retest and a following hold candle.
-  const coreIctEntryReady=Boolean(hasSweep&&sequence1?.firstMss&&sequence1?.firstDisplacement&&m1MssRetest?.confirmed===true);
+  const coreIctEntryReady=Boolean(hasSweep&&sequence1?.firstMss&&sequence1?.firstDisplacement&&m1MssRetest?.confirmed===true&&dir5===trendSign);
   const shift5=sequence5?.firstAny??null;
   const shift1=sequence1?.firstAny??null;
   const shift15=hasSweep?shiftAfter(m15,side,legSweep.t,atr15):null;
@@ -773,12 +776,12 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
           ?'ICT ARMED: M1 MSS/CHoCH and displacement confirmed; waiting for M1 retest/hold. FVG is optional.'
           :'ICT M1 MSS/CHoCH + displacement + retest/hold confirmed; entry can be evaluated.';
 
-  if(!executionReady)return{...base,status:'WAIT',candidateAction:side,confidence:0,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,levels,session,location,equilibrium:round(equilibrium),offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady,fvg15,sweep15,dm15,fvg5,sweep5,dm5,bos5,fvg1,sweep1,dm1,bos1,bos15,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,m1MssRetest,coreIctEntryReady,shift1,shift5,shift15,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,triggerConfirmed,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),hasSweep,hasShift,hasDisplacement,hasBos,contextSequence,executionStage,sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000)},reason:waitReason+' FVG/OB/iFVG/BOS and timeframe agreement are optional context only.'};
+  if(!executionReady)return{...base,status:'WAIT',candidateAction:side,confidence:0,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady,fvg15,sweep15,dm15,fvg5,sweep5,dm5,bos5,fvg1,sweep1,dm1,bos1,bos15,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,m1MssRetest,coreIctEntryReady,shift1,shift5,shift15,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,triggerConfirmed,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),hasSweep,hasShift,hasDisplacement,hasBos,contextSequence,executionStage,sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000)},reason:(hasSweep&&m1MssRetest?.confirmed&&dir5!==trendSign?'ICT WAIT: closed M5 direction is neutral or opposite; M1 entry blocked.':waitReason)+' FVG/OB/iFVG/BOS and H1 agreement are optional context only.'};
 
   const setupType='ICT_EXTERNAL_SWEEP_M1_MSS_CHOCH';
   const fvg=selectedFvg,shiftT=sequence1?.firstMss?.t??firstShift?.t??sequenceShiftT;
   const orderBlock=orderBlockBeforeShift(m1,side,shiftT);
-  const sweepBars=legSweep?.tf===15?m15:m1;
+  const sweepBars=legSweep?.tf===30?m30:m15;
   const rejectionBlock=rejectionBlockAtSweep(sweepBars,side,legSweep);
   const rangeContext=dealingRangeContext(h1,h4,price,side);
   const originPoi=fvg?choosePoi(side,fvg,orderBlock,rangeContext):null;
@@ -790,7 +793,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const poi=originPoi??{type:'M1_MSS_ENTRY',low:price-clamp(atr1*.20,.08,.22),high:price+clamp(atr1*.20,.08,.22),mid:price,fvg:null,orderBlock:null,rangeLocation:rangeContext?.location||'CURRENT_PRICE'};
   const entry=poi.mid,entryPad=originPad,entryLow=poi.low-entryPad,entryHigh=poi.high+entryPad;
   const zoneAgeMs=fvg?now-fvg.t:0;
-  if(!useDirectContinuation&&fvg&&zoneAgeMs>75*60_000)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,levels,session,contextSequence,originFvg:fvg,zoneAgeMinutes:round(zoneAgeMs/60000,1)},reason:'ICT MOVE CONSUMED: origin FVG is too old; wait for a new liquidity sweep / structure leg'};
+  if(!useDirectContinuation&&fvg&&zoneAgeMs>75*60_000)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,dir5,levels,session,contextSequence,originFvg:fvg,zoneAgeMinutes:round(zoneAgeMs/60000,1)},reason:'ICT MOVE CONSUMED: origin FVG is too old; wait for a new liquidity sweep / structure leg'};
   const buffer=clamp(atr1*.35,.15,.45);
   const recent=m1.slice(-16),fallbackExtreme=side==='BUY'?lo(recent):hi(recent);
   const sweep=legSweep;
@@ -798,24 +801,24 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const m1StructureExtreme=postSweepM1.length?(side==='BUY'?lo(postSweepM1):hi(postSweepM1)):fallbackExtreme;
   const directAnchorValues=[Number(sweep?.extreme),Number(m1StructureExtreme)].filter(Number.isFinite);
   const directAnchor=directAnchorValues.length?(side==='BUY'?Math.min(...directAnchorValues):Math.max(...directAnchorValues)):fallbackExtreme;
-  const anchor=useDirectContinuation?directAnchor:(sweep?.extreme??fallbackExtreme);
+  const anchor=sweep?.extreme??fallbackExtreme;
   const stop=side==='BUY'?anchor-buffer:anchor+buffer;
   const risk=Math.abs(entry-stop);
   const maxStopDistanceUsd=Math.max(.30,Number(process.env.XAU_MAX_STOP_DISTANCE_USD||10));
-  if(!(risk>=.30))return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,levels,session,location,equilibrium:round(equilibrium),sweep,fvg,setupVotes},reason:'ICT WAIT: structural invalidation is too close to entry'};
+  if(!(risk>=.30))return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),sweep,fvg,setupVotes},reason:'ICT WAIT: structural invalidation is too close to entry'};
   const stopDistanceAdvisory=risk>maxStopDistanceUsd?'WIDE_STOP_INFORMATIONAL_ONLY':'WITHIN_REFERENCE_STOP_DISTANCE';
 
   const plan=targetPlan(side,entry,stop,levels,m1,m5,m15,h1,h4,atr1,atr5);
   const month2Risk=plan?month2RiskFramework(side,entry,stop,plan):null;
-  if(!plan)return{...base,status:'WAIT',candidateAction:side,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,levels,session,location,equilibrium:round(equilibrium),sweep,fvg,orderBlock,poi,rangeContext,offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady},reason:'ICT TARGET WAIT: no meaningful external liquidity draw at least $5 from the origin entry'};
+  if(!plan)return{...base,status:'WAIT',candidateAction:side,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),sweep,fvg,orderBlock,poi,rangeContext,offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady},reason:'ICT TARGET WAIT: no opposing external liquidity draw beyond the entry'};
   const mainTarget=plan.targets[0]?.price??null;
   const referenceEntry=useDirectContinuation?entry:(originPoi?.mid??entry),totalPath=mainTarget==null?null:Math.abs(mainTarget-referenceEntry),travelled=Math.abs(price-referenceEntry),pathConsumed=totalPath>0?travelled/totalPath:0;
   const insidePoi=price>=entryLow&&price<=entryHigh;
   const phase=executionReady?'M1_MSS_CHOCH_CONFIRMED':coreIctEntryReady?'M1_MSS_CONFIRMED':ictPhase({hasSweep,firstShift,originFvg:fvg,price,entryLow,entryHigh,hasBos,target:mainTarget});
   const configuredMaxPath=Number(process.env.GOLD_MAX_PATH_CONSUMED_FOR_ENTRY),maxPathConsumedForEntry=Number.isFinite(configuredMaxPath)?clamp(configuredMaxPath,.50,.90):.90;
-  if(useDirectContinuation&&pathConsumed>=maxPathConsumedForEntry)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,levels,session,phase,contextSequence,legSweep,sequence1,sequence5,firstShift,orderBlock,poi,rangeContext,mainLiquidity:plan.mainLiquidity,pathConsumed:round(pathConsumed,2),maxPathConsumedForEntry:round(maxPathConsumedForEntry,2),directContinuation:true},reason:'ICT NO CHASE: continuation confirmed but '+Math.round(maxPathConsumedForEntry*100)+'% or more of the path to external liquidity is already consumed'};
+  if(useDirectContinuation&&pathConsumed>=maxPathConsumedForEntry)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,dir5,levels,session,phase,contextSequence,legSweep,sequence1,sequence5,firstShift,orderBlock,poi,rangeContext,mainLiquidity:plan.mainLiquidity,pathConsumed:round(pathConsumed,2),maxPathConsumedForEntry:round(maxPathConsumedForEntry,2),directContinuation:true},reason:'ICT NO CHASE: continuation confirmed but '+Math.round(maxPathConsumedForEntry*100)+'% or more of the path to external liquidity is already consumed'};
   const lateMove=!useDirectContinuation&&pathConsumed>=.75&&!insidePoi;
-  if(lateMove)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,levels,session,phase,contextSequence,legSweep,sequence1,sequence5,firstShift,orderBlock,poi,rangeContext,mainLiquidity:plan.mainLiquidity,pathConsumed:round(pathConsumed,2)},reason:'ICT NO CHASE: more than half of the path to external liquidity is already consumed; wait for a fresh liquidity event / new dealing range'};
+  if(lateMove)return{...base,status:'WAIT',candidateAction:side,contextBias:side,ict:{dir4,dir1,dir15,dir5,levels,session,phase,contextSequence,legSweep,sequence1,sequence5,firstShift,orderBlock,poi,rangeContext,mainLiquidity:plan.mainLiquidity,pathConsumed:round(pathConsumed,2)},reason:'ICT NO CHASE: more than half of the path to external liquidity is already consumed; wait for a fresh liquidity event / new dealing range'};
   let confidence=coreIctEntryReady?75:55;
   if(sequenceConfirmed)confidence+=6;
   if(hasCisd)confidence+=5;
@@ -854,5 +857,5 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const labels=plan.targets.map(x=>x.label);
   const targetRoles=plan.targets.map(x=>x.role||'EXTENSION');
   const drawOnLiquidity=plan.primaryLiquidity?.label||labels[0]||'OPPOSING_LIQUIDITY';
-  return{...base,status:'CANDIDATE',candidateAction:side,side,strategy:setupType,confidence,confidenceIsProbability:false,confidenceType:'ICT_HEURISTIC_SCORE',contextBias:side,oneMinuteConfirmed,setupId:[side,setupType,sweep?.t??m1MssRetest?.t??now,round(entry),round(stop),drawOnLiquidity].join('|'),entry:round(entry),entryLow:round(entryLow),entryHigh:round(entryHigh),stopLoss:round(stop),target1:targets[0]??null,target2:targets[1]??null,target3:targets[2]??null,target4:targets[3]??null,targetLabels:labels,targetRoles,riskReward:round(plan.rr,2),riskFramework:month2Risk,ict:{month2Risk,setupType,trendContinuation:null,retest:Boolean(m1MssRetest?.confirmed),mode:'ICT_LIQUIDITY_HUNT',phase,dir4,dir1,dir15,levels,session,location,equilibrium:round(equilibrium),dealingRangeHigh:round(rangeHigh),dealingRangeLow:round(rangeLow),rangeContext,month4Bias,liquidityFramework:{model:'LIQUIDITY_HUNT',mssDefinition:'CLOSED_M1_BREAK_OF_OPPOSING_SWING_AFTER_EXTERNAL_SWEEP',chochRole:'WATCH_ONLY_WITHOUT_DISPLACEMENT',externalTriggerOnly:true,externalDefinition:'RANGE_HIGH_LOW_AND_NAMED_HTF_SESSION_POOLS',executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD',internalRole:'FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY',internalCannotStartSetup:true},rejectionBlock,contextAligned,biasAligned,setupAligned,setupReady,executionReady,coreIctEntryReady,executionStage:'ENTRY_READY',sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000),setupVotes,contextSequence,hasSweep,hasShift,hasDisplacement,hasCisd,hasIfvg,hasIfvgRetest,ltfReaction,htfLiquiditySweep,cisd,cisd5,cisd1,inverseFvg:inverseFvg?{...inverseFvg,low:round(inverseFvg.low),high:round(inverseFvg.high),mid:round(inverseFvg.mid)}:null,inverseFvg5,inverseFvg1,hasBos,triggerConfirmed,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,firstShift,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),shift1,shift5,shift15,contShift1,contShift5,continuationDisplacementEvent,sweep:sweep??sweep15,sweep15,sweep5,sweep1,displacement:hasDisplacement,mss:hasShift,bos:hasBos,bos15,bos5,bos1,dm15,dm5,dm1,orderBlock,poi,originFvg:fvg?{...fvg,low:round(fvg.low),high:round(fvg.high),mid:round(fvg.mid)}:null,entryMode:'M1_MSS_CHOCH',directContinuation:true,useDirectContinuation:true,entryZoneAgeMinutes:fvg?round(zoneAgeMs/60000,1):null,minimumTargetMove:plan.minimumTargetMove,mainLiquidity:plan.mainLiquidity,primaryLiquidity:plan.primaryLiquidity,secondaryLiquidity:plan.secondaryLiquidity,drawOnLiquidity,pathConsumed:round(pathConsumed,2),proposedStopDistance:round(risk),maxStopDistanceUsd:round(maxStopDistanceUsd),stopDistanceAdvisory,atr1:round(atr1),atr5:round(atr5),atr15:round(atr15),stopBuffer:round(buffer),offSession},reason:'ICT CORE | '+phase+' | '+contextSequence+' | '+side+' via M1 MSS/CHoCH; FVG optional | CONFLUENCE ONLY: FVG '+Boolean(fvg)+' • OB '+Boolean(orderBlock)+' • iFVG '+Boolean(hasIfvg)+' • BOS '+Boolean(hasBos)+' • HTF alignment '+Boolean(structureAligned)+' | secondary '+String(plan.secondaryLiquidity?.label||labels[0]||'N/A')+' '+round(plan.secondaryLiquidity?.price??targets[0])+' | primary '+String(plan.primaryLiquidity?.label||drawOnLiquidity)+' '+round(plan.primaryLiquidity?.price??targets[0])};
+  return{...base,status:'CANDIDATE',candidateAction:side,side,strategy:setupType,confidence,confidenceIsProbability:false,confidenceType:'ICT_HEURISTIC_SCORE',contextBias:side,oneMinuteConfirmed,setupId:[side,setupType,sweep?.t??m1MssRetest?.t??now,round(entry),round(stop),drawOnLiquidity].join('|'),entry:round(entry),entryLow:round(entryLow),entryHigh:round(entryHigh),stopLoss:round(stop),target1:targets[0]??null,target2:targets[1]??null,target3:targets[2]??null,target4:targets[3]??null,targetLabels:labels,targetRoles,riskReward:round(plan.rr,2),riskFramework:month2Risk,ict:{month2Risk,setupType,trendContinuation:null,retest:Boolean(m1MssRetest?.confirmed),mode:'ICT_LIQUIDITY_HUNT',phase,dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),dealingRangeHigh:round(rangeHigh),dealingRangeLow:round(rangeLow),rangeContext,month4Bias,liquidityFramework:{model:'LIQUIDITY_HUNT',mssDefinition:'CLOSED_M1_BREAK_OF_OPPOSING_SWING_AFTER_EXTERNAL_SWEEP',chochRole:'WATCH_ONLY_WITHOUT_DISPLACEMENT',externalTriggerOnly:true,externalDefinition:'RANGE_HIGH_LOW_AND_NAMED_HTF_SESSION_POOLS',executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD',internalRole:'FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY',internalCannotStartSetup:true},rejectionBlock,contextAligned,biasAligned,setupAligned,setupReady,executionReady,coreIctEntryReady,executionStage:'ENTRY_READY',sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000),setupVotes,contextSequence,hasSweep,hasShift,hasDisplacement,hasCisd,hasIfvg,hasIfvgRetest,ltfReaction,htfLiquiditySweep,cisd,cisd5,cisd1,inverseFvg:inverseFvg?{...inverseFvg,low:round(inverseFvg.low),high:round(inverseFvg.high),mid:round(inverseFvg.mid)}:null,inverseFvg5,inverseFvg1,hasBos,triggerConfirmed,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,firstShift,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),shift1,shift5,shift15,contShift1,contShift5,continuationDisplacementEvent,sweep:sweep??sweep15,sweep15,sweep5,sweep1,displacement:hasDisplacement,mss:hasShift,bos:hasBos,bos15,bos5,bos1,dm15,dm5,dm1,orderBlock,poi,originFvg:fvg?{...fvg,low:round(fvg.low),high:round(fvg.high),mid:round(fvg.mid)}:null,entryMode:'M1_MSS_CHOCH',directContinuation:true,useDirectContinuation:true,entryZoneAgeMinutes:fvg?round(zoneAgeMs/60000,1):null,minimumTargetMove:plan.minimumTargetMove,mainLiquidity:plan.mainLiquidity,primaryLiquidity:plan.primaryLiquidity,secondaryLiquidity:plan.secondaryLiquidity,drawOnLiquidity,pathConsumed:round(pathConsumed,2),proposedStopDistance:round(risk),maxStopDistanceUsd:round(maxStopDistanceUsd),stopDistanceAdvisory,atr1:round(atr1),atr5:round(atr5),atr15:round(atr15),stopBuffer:round(buffer),offSession},reason:'ICT CORE | '+phase+' | '+contextSequence+' | '+side+' via M1 MSS/CHoCH; FVG optional | CONFLUENCE ONLY: FVG '+Boolean(fvg)+' • OB '+Boolean(orderBlock)+' • iFVG '+Boolean(hasIfvg)+' • BOS '+Boolean(hasBos)+' • HTF alignment '+Boolean(structureAligned)+' | secondary '+String(plan.secondaryLiquidity?.label||labels[0]||'N/A')+' '+round(plan.secondaryLiquidity?.price??targets[0])+' | primary '+String(plan.primaryLiquidity?.label||drawOnLiquidity)+' '+round(plan.primaryLiquidity?.price??targets[0])};
 }
