@@ -6,7 +6,7 @@ test('agents fail closed when candle history is missing', () => {
   const result = buildGoldTimeframeAgents({}, Date.now());
   assert.equal(result.advisoryOnly, true);
   assert.equal(result.canCreateSignal, false);
-  for (const tf of ['H1','M15','M5','M1']) {
+  for (const tf of ['H1','M30','M15','M5','M1']) {
     assert.equal(result.timeframes[tf].status, 'INSUFFICIENT_DATA');
     assert.equal(result.timeframes[tf].mss.status, 'UNKNOWN');
   }
@@ -24,6 +24,7 @@ test('each timeframe agent reports its own candle count', () => {
   assert.equal(result.timeframes.M1.barsAvailable, 48*60+1);
   assert.ok(result.timeframes.M15.barsAvailable >= 8);
   assert.ok(result.timeframes.M5.barsAvailable >= 8);
+  assert.ok(result.timeframes.M30.barsAvailable >= 8);
   assert.ok(result.timeframes.H1.barsAvailable >= 3);
   assert.equal(result.canChangeTradeGate, false);
 });
