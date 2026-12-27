@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node site-indicator-start.js",
-    "test": "node --test"
+    "start": "node render-start.js",
+    "test": "node --test gold-timeframe-agents.test.js test/gold-*.test.js test/ict-*.test.js test/runtime-*.test.js test/telegram-xau-*.test.js",
+    "test:legacy-btc": "node --test test/btc-*.test.js"
   },
   "dependencies": {
     "ws": "^8.18.3"

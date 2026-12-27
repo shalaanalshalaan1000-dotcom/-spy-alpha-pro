@@ -44,7 +44,7 @@ test('Telegram formats a confirmed STOP trade-management decision as exit advice
   assert.match(message,/STOP \/ EXIT TRADE/);
   assert.match(message,/اخرج من صفقة SELL/);
   assert.match(message,/M5\/ICT structure: INVALIDATED/);
-  assert.match(message,/Advisory model: BUY • 88%/);
+  assert.match(message,/Advisory model score: BUY • 88\/100 \(not probability\)/);
   assert.match(message,/ليس إشارة دخول عكسية/);
 });
 

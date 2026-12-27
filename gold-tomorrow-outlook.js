@@ -89,10 +89,10 @@ export function buildTomorrowOutlook(source={},now=Date.now()){
 
   const pdLocation=String(m6.pdLocation||ict.rangeContext?.location||ict.location||'UNKNOWN').toUpperCase();
   const primaryPlan=bias==='BUY'
-    ? 'ميل الغد BUY، لكن لا دخول مسبق: ننتظر سحب sell-side external liquidity ثم M5 MSS/displacement ثم retest/hold.'
+    ? 'ميل الغد BUY، لكن لا دخول مسبق: ننتظر سحب sell-side external liquidity ثم closed M1 MSS/displacement ثم retest/hold.'
     : bias==='SELL'
-      ? 'ميل الغد SELL، لكن لا دخول مسبق: ننتظر سحب buy-side external liquidity ثم M5 MSS/displacement ثم retest/hold.'
-      : 'الغد BALANCED/CONDITIONAL: لا اتجاه مسبق. أول sweep حقيقي للسيولة الخارجية هو الذي يحدد السيناريو، ثم M5 MSS + retest/hold.';
+      ? 'ميل الغد SELL، لكن لا دخول مسبق: ننتظر سحب buy-side external liquidity ثم closed M1 MSS/displacement ثم retest/hold.'
+      : 'الغد BALANCED/CONDITIONAL: لا اتجاه مسبق. أول sweep حقيقي للسيولة الخارجية هو الذي يحدد السيناريو، ثم closed M1 MSS + retest/hold.';
 
   return{
     sessionDate:nextTradingDate(now),
@@ -110,9 +110,9 @@ export function buildTomorrowOutlook(source={},now=Date.now()){
       asiaHigh:finite(levels.asiaHigh),
       asiaLow:finite(levels.asiaLow)
     },
-    bullishTrigger:'External sell-side sweep/reclaim → M5 MSS/displacement → retest/hold',
-    bearishTrigger:'External buy-side sweep/reclaim → M5 MSS/displacement → retest/hold',
-    noEntryWithoutM5:true,
+    bullishTrigger:'External sell-side sweep/reclaim → closed M1 MSS/displacement → retest/hold',
+    bearishTrigger:'External buy-side sweep/reclaim → closed M1 MSS/displacement → retest/hold',
+    noEntryWithoutM1:true,
     primaryPlan,
     note:'قراءة الغد تخطيطية فقط ولا تفتح صفقة ولا تغيّر بوابة ICT الحالية أو قرار Telegram.'
   };

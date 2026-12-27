@@ -42,17 +42,27 @@ export function liquidityHuntRetest(bars,side,event,atrValue,sweepExtreme=null){
   const level=Number(event.level??(side==='BUY'?event.priorHigh:event.priorLow));
   if(!Number.isFinite(level))return null;
   const tolerance=Math.max(.10,Math.min(.80,(Number(atrValue)||1)*.25));
-  const blank={confirmed:false,level,t:null,tolerance};
+  const blank={confirmed:false,level,t:null,holdT:null,tolerance};
+  const eventCloseT=Number(event.closeT??event.t);
+  if(!Number.isFinite(eventCloseT))return blank;
+  // Retest must occur after the MSS candle has closed; a second completed candle
+  // must then demonstrate that price is holding the reclaimed/broken level.
+  const later=bars.filter(b=>Number.isFinite(Number(b.t))&&b.t>=eventCloseT);
+  const span=Number(event.closeT)-Number(event.t);
   let confirmed=null;
-  const later=bars.filter(b=>b.t>event.t);
   for(let i=0;i<later.length;i++){
     const b=later[i];
-    // An invalidated leg cannot become valid again merely by returning to the level.
     if(Number.isFinite(sweepExtreme)&&(side==='BUY'?b.low<sweepExtreme:b.high>sweepExtreme))return {...blank,invalidated:true};
     if(side==='BUY'?b.close<level-tolerance:b.close>level+tolerance)return {...blank,invalidated:true};
     const touch=b.low<=level+tolerance&&b.high>=level-tolerance;
-    const held=side==='BUY'?b.close>level:b.close<level;
-    if(!confirmed&&i<12&&touch&&held)confirmed={confirmed:true,level,t:b.t,open:b.open,high:b.high,low:b.low,close:b.close,tolerance};
+    const retestHeld=side==='BUY'?b.close>level:b.close<level;
+    if(!touch||!retestHeld||i>=11)continue;
+    const hold=later[i+1];
+    if(!hold||!(span>0)||hold.t-b.t!==span)continue;
+    if(Number.isFinite(sweepExtreme)&&(side==='BUY'?hold.low<sweepExtreme:hold.high>sweepExtreme))return {...blank,invalidated:true};
+    const holdClose=side==='BUY'?hold.close>level:hold.close<level;
+    const holdRange=side==='BUY'?hold.low>=level-tolerance*1.5:hold.high<=level+tolerance*1.5;
+    if(holdClose&&holdRange&&!confirmed)confirmed={confirmed:true,level,t:b.t,holdT:hold.t,open:b.open,high:b.high,low:b.low,close:b.close,holdClose:hold.close,tolerance};
   }
   return confirmed||blank;
 }

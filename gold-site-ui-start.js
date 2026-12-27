@@ -18,9 +18,9 @@ function patchSiteSignalUi(source) {
   const selected=['BUY','SELL'].includes(cf?.selectedSide)?cf.selectedSide:(candidateSide||raw?.contextBias||null),lead=Number(cf?.lead)||0;
 
   const snap=active&&raw?.tradeState?.signalId===raw?.signalId?raw.tradeState:null;
-  const legacyPlan=active&&raw?.strategy!=='ICT_LIQUIDITY_HUNT_M5_MSS_RETEST';
+  const legacyPlan=active&&!['ICT_EXTERNAL_SWEEP_M1_MSS_RETEST','ICT_LIQUIDITY_HUNT'].includes(raw?.strategy);
   const sweepEvidence=snap?{name:snap.sweptName,level:snap.sweptLevel,t:snap.sweptAtMs}:watchSweep,mssEvidence=snap?{level:snap.mssTrigger,t:snap.mssAtMs}:ict?.sequence1?.firstMss,retestEvidence=snap?{confirmed:snap.m1RetestConfirmed,level:snap.retestLevel,t:snap.retestAtMs}:raw?.coreRetestAcceptance;
-  const namedExternal=name=>/^(pdh|pdl|pwh|pwl|asiaHigh|asiaLow|londonHigh|londonLow|nyHigh|nyLow)$/i.test(String(name||''));
+  const namedExternal=name=>/^(pdh|pdl|pwh|pwl|asiaHigh|asiaLow|londonHigh|londonLow|nyHigh|nyLow|m15RangeHigh|m15RangeLow|m30RangeHigh|m30RangeLow)$/i.test(String(name||''));
   const evidence=(label,event,ok)=>label+' '+(ok?'✓':'—')+(positive(event?.level)!=null?' @ '+positive(event.level).toFixed(2):'')+(positive(event?.t)!=null?' • '+new Date(Number(event.t)).toISOString():'');
   const checks=[['External Sweep',namedExternal(sweepEvidence?.name)&&positive(sweepEvidence?.level)!=null],['M1 MSS/CHoCH',snap?positive(mssEvidence?.level)!=null:Boolean(mssEvidence&&positive(mssEvidence?.level)!=null)],['M1 Retest/Hold',snap?Boolean(retestEvidence?.confirmed):Boolean(retestEvidence?.timeframe==='M1'||retestEvidence?.confirmation==='EXTERNAL_SWEEP_M1_MSS_M1_RETEST_HOLD')],['Structural SL',stop!=null],['Liquidity Target',presentTargets.length>0],['Entry',active]];
   const setupProgress=active?100:collecting?Math.min(15,Math.round((Number(raw?.sampleCount)||0)/5000*15)):Math.round(checks.filter(x=>x[1]).length/checks.length*100),setupSteps=[evidence(String(sweepEvidence?.name||'External Sweep'),sweepEvidence,checks[0][1]),evidence('M1 MSS/CHoCH',mssEvidence,checks[1][1]),evidence('M1 Retest/Hold',retestEvidence,checks[2][1]),'Entry '+(active?'✓':'—')].join(' • ');
@@ -50,7 +50,7 @@ function patchSiteSignalUi(source) {
   );
   source = source.replace(
     'يُعرض السيناريو المتوقع بعد اكتمال 5 دقائق من العينات ووصول التأكيد إلى 75%؛ وإلا تبقى القراءة انتظار.',
-    'محرك الذهب ICT فقط: السيولة الخارجية أولًا، ثم قراءة رد الفعل على 1m/5m؛ لا تُنشئ المؤشرات أو Price Action صفقة مستقلة.'
+    'محرك الذهب ICT فقط: سحب سيولة خارجية مؤكدة M15/M30، اتجاه هيكلي مغلق M5، كسر M1 ثم retest/hold. لا إشارة من المؤشرات.'
   );
 
   source = source.replace(

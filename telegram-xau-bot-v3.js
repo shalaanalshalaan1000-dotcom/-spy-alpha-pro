@@ -20,7 +20,7 @@ const replacements = [
   ],
   [
     "console.log(`[telegram-xau-confirmed] ${BOT_TOKEN&&CHAT_ID?'enabled':'disabled'} session-level-alerts=${SESSION_LEVEL_ALERTS_ENABLED?'on':'off'}; trade-signals=${TRADE_SIGNALS_ENABLED?'on':'off'}; gold-snr=advisory-only; one-active-trade lock; TP/SL + STOP/CONTINUE management alerts=on`);",
-    "console.log(`[telegram-xau-confirmed] ${BOT_TOKEN&&CHAT_ID?'enabled':'disabled'} session-level-alerts=${SESSION_LEVEL_ALERTS_ENABLED?'on':'off'}; trade-signals=${TRADE_SIGNALS_ENABLED?'on':'off'}; gold-snr=advisory-only; confidence>=${MIN_CONFIDENCE}%; 5m-close=engine-confirmed; min-live-RR=${MIN_LIVE_RR}; TP/SL + STOP/CONTINUE management alerts=on`);"
+    "console.log(`[telegram-xau-confirmed] ${BOT_TOKEN&&CHAT_ID?'enabled':'disabled'} session-level-alerts=${SESSION_LEVEL_ALERTS_ENABLED?'on':'off'}; trade-signals=${TRADE_SIGNALS_ENABLED?'on':'off'}; gold-snr=advisory-only; ICT-score>=${MIN_CONFIDENCE}/100 (heuristic; not probability); 5m-close=engine-confirmed; min-live-RR=${MIN_LIVE_RR}; TP/SL + STOP/CONTINUE management alerts=on`);"
   ]
 ];
 
@@ -29,6 +29,20 @@ for (const [from, to] of replacements) {
   source = source.replace(from, to);
 }
 
+// Only the server-owned XAU signal may emit directional trade messages.
+// Session levels remain available via the /sessions read-only command.
+source=source.replace("const SESSION_LEVEL_ALERTS_ENABLED=String(process.env.TELEGRAM_SESSION_LEVEL_ALERTS_ENABLED||'true').toLowerCase()!=='false';","const SESSION_LEVEL_ALERTS_ENABLED=false;");
+source=source.replace('sizing=lotSizingLines(entry,sl)','sizing=[]');
+source=source.replace("const htfLine='🧭 HTF:", "const htfLine='🧭 HTF:"); // older message replacement uses same authoritative data
+source=source.replaceAll('M5 MSS/displacement → retest/hold','closed M1 MSS/displacement → later M1 retest/hold');
+source=source.replace("await maybeSendSessionOpenAlert(now);","if(!tradeLock.active && !isConfirmedActive(s))await maybeSendSessionOpenAlert(now);");
+source=source.replace("function terminalMessage(t){","function terminalMessage(t){if(t?.outcome==='OPPOSITE_ICT_M1')return '⛔ XAUUSD — confirmed opposite ICT M1 sequence; current site signal closed. Exit: '+n(t.exitPrice);");
+source=source.replaceAll("await sendTradeManagement(s);","/* Independent model management notices suppressed; only server-owned TP/SL lifecycle is sent. */");
+source=source.replace("TP/SL + STOP/CONTINUE management alerts=on","authoritative TP/SL lifecycle only");
+
+source=source.replace("||liveReward/liveRisk<MIN_LIVE_RR","");
+source=source.replaceAll("min-live-RR=","mirror-only score metadata=");
+source=source.replaceAll("5m-close=engine-confirmed","M1 close/hold=engine-confirmed");
 // Commands are handled by the HTTPS webhook on the public site. Long polling via getUpdates
 // causes 409 conflicts during Render zero-downtime deploy overlap, so it is disabled here.
 const commandLoop="  (async function commands(){await botCommandLoop();})();";
@@ -42,8 +56,8 @@ source=source.replace(commandLoop,"  console.log('[telegram-xau-commands] webhoo
   if(!source.includes(oldReturn))throw new Error('telegram v3 confluence target validation anchor missing');
   source=source.replace(oldReturn,newReturn);
 
-  const oldTarget="return \`\${icon} XAUUSD — \${side}\\n✅ CONFIRMED\\n📊 الثقة: \${confidence}%\\n💵 الدخول: \${money(entry)}\\n🛑 SL: \${n(sl)}\\n🎯 TP1: \${n(t[0])}\\n🎯 TP2: \${n(t[1])}\\n🎯 TP3: \${n(t[2])}\\n🎯 TP4: \${n(t[3])}\${sizing.length?'\\n\\n'+sizing.join('\\n'):''}\`;";
-  const newTarget="const labels=Array.isArray(s?.targetLabels)?s.targetLabels:[];const targetLines=t.map((v,i)=>valid(v)?('🎯 TP'+(i+1)+': '+n(v)+(labels[i]?' • '+labels[i]:'')):null).filter(Boolean);const ict=s?.ict||{},sweep=ict?.legSweep||ict?.sweep||{},mtf=s?.multiTimeframe||{},reads=mtf.reads||{};const sweepName=String(sweep?.name||'EXTERNAL LIQUIDITY').toUpperCase(),sweepPrice=n(sweep?.level);const sweepLine='🧹 Swept: '+sweepName+(valid(sweepPrice)?' @ '+n(sweepPrice):'');const htfLine='🧭 HTF: W1 '+(reads.W1?.side||'—')+' • D1 '+(reads.D1?.side||'—')+' • H4 '+(reads.H4?.side||'—');const h4Dir=ict?.dir4===1?'BUY':ict?.dir4===-1?'SELL':ict?.dir4===0?'NEUTRAL':(reads.H4?.side||'UNKNOWN');const h4Alignment=s?.timeframeAlignment?.classification||(!['BUY','SELL'].includes(h4Dir)?'UNKNOWN':h4Dir===side?'WITH_TREND':'COUNTER_TREND');return icon+' XAUUSD — '+side+'\\n✅ ICT EXTERNAL SETUP CONFIRMED\\n🆔 '+s.signalId+'\\n📊 الثقة: '+confidence+'%\\n💵 الدخول: '+money(entry)+'\\n🛑 SL: '+n(sl)+'\\n'+targetLines.join('\\n')+'\\n\\n🧠 ICT ONLY — EXTERNAL LIQUIDITY\\n'+sweepLine+'\\n'+htfLine+'\\n📐 H4 alignment: '+h4Alignment+' • advisory only'+'\\n🔁 '+(ict?.contextSequence||'EXTERNAL LIQUIDITY → MSS/DISPLACEMENT → FVG/OB')+(sizing.length?'\\n\\n'+sizing.join('\\n'):'');";
+  const oldTarget="return \`\${icon} XAUUSD — \${side}\\n✅ CONFIRMED\\n📊 درجة إعداد ICT: \${confidence}/100 (تقييم فني، ليست احتمالية نجاح)\\n💵 الدخول: \${money(entry)}\\n🛑 SL: \${n(sl)}\\n🎯 TP1: \${n(t[0])}\\n🎯 TP2: \${n(t[1])}\\n🎯 TP3: \${n(t[2])}\\n🎯 TP4: \${n(t[3])}\${sizing.length?'\\n\\n'+sizing.join('\\n'):''}\`;";
+  const newTarget="const labels=Array.isArray(s?.targetLabels)?s.targetLabels:[];const targetLines=t.map((v,i)=>valid(v)?('🎯 TP'+(i+1)+': '+n(v)+(labels[i]?' • '+labels[i]:'')):null).filter(Boolean);const ict=s?.ict||{},sweep=ict?.legSweep||ict?.sweep||{},mtf=s?.multiTimeframe||{},reads=mtf.reads||{};const sweepName=String(sweep?.name||'EXTERNAL LIQUIDITY').toUpperCase(),sweepPrice=n(sweep?.level);const sweepLine='🧹 Swept: '+sweepName+(valid(sweepPrice)?' @ '+n(sweepPrice):'');const htfLine='🧭 HTF: W1 '+(reads.W1?.side||'—')+' • D1 '+(reads.D1?.side||'—')+' • H4 '+(reads.H4?.side||'—');const h4Dir=ict?.dir4===1?'BUY':ict?.dir4===-1?'SELL':ict?.dir4===0?'NEUTRAL':(reads.H4?.side||'UNKNOWN');const h4Alignment=s?.timeframeAlignment?.classification||(!['BUY','SELL'].includes(h4Dir)?'UNKNOWN':h4Dir===side?'WITH_TREND':'COUNTER_TREND');return icon+' XAUUSD — '+side+'\\n✅ ICT EXTERNAL SETUP CONFIRMED\\n🆔 '+s.signalId+'\\n📊 درجة إعداد ICT: '+confidence+'/100 (تقييم فني، ليست احتمالية نجاح)\\n💵 الدخول: '+money(entry)+'\\n🛑 SL: '+n(sl)+'\\n'+targetLines.join('\\n')+'\\n\\n🧠 ICT ONLY — EXTERNAL LIQUIDITY\\n'+sweepLine+'\\n'+htfLine+'\\n📐 H4 alignment: '+h4Alignment+' • advisory only'+'\\n🔁 '+(ict?.contextSequence||'EXTERNAL LIQUIDITY → MSS/DISPLACEMENT → FVG/OB')+(sizing.length?'\\n\\n'+sizing.join('\\n'):'');";
   if(!source.includes(oldTarget))throw new Error('telegram v3 target message anchor missing');
   source=source.replace(oldTarget,newTarget);
 

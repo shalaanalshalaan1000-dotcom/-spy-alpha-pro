@@ -163,16 +163,17 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
 
   const bars={m1,m5,m15,h1,h4};const topDown=buildTopDownContext(bars,higherTimeframes);base.multiTimeframe=topDown;base.topDownReady=topDown.ready;
   const externalSweep=ict?.ict?.legSweep||ict?.ict?.sweep||null;
-  const externalNames=new Set(['pdh','pdl','pwh','pwl','h4swinghigh','h4swinglow','h1swinghigh','h1swinglow','m15swinghigh','m15swinglow','asiahigh','asialow','tokyohigh','tokyolow','londonhigh','londonlow','nyhigh','nylow']);
+  const externalNames=new Set(['m15rangehigh','m15rangelow','m30rangehigh','m30rangelow']);
   const externalSweepName=String(externalSweep?.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const externalSweepValid=Boolean(externalSweep&&externalNames.has(externalSweepName)&&externalSweep.liquidityClass==='EXTERNAL');
+  const externalSweepValid=Boolean(externalSweep&&[15,30].includes(externalSweep.tf)&&externalNames.has(externalSweepName)&&externalSweep.liquidityClass==='EXTERNAL');
   const ictSide=['BUY','SELL'].includes(ict?.candidateAction)?ict.candidateAction:null;
-  // Gold entry contract: named external sweep (including Tokyo high/low) -> closed M1 MSS/CHoCH -> displacement. Retest is advisory, not a gate.
+  // Gold entry contract: named external sweep -> closed M1 MSS/CHoCH -> displacement -> later M1 retest -> following hold candle.
   const ictM1EntryReady = Boolean(
     ict?.status === 'CANDIDATE' &&
     externalSweepValid &&
     ['BUY','SELL'].includes(ictSide) &&
     ict?.ict?.coreIctEntryReady === true &&
+    ict?.ict?.m1MssRetest?.confirmed === true &&
     Boolean(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
   );
   if (!ictM1EntryReady) {
@@ -182,7 +183,9 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
         ? 'ICT WAIT — external sweep detected; waiting for closed M1 MSS/CHoCH.'
         : !(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
           ? 'ICT WAIT — M1 MSS/CHoCH detected; waiting for M1 displacement.'
-          : 'ICT WAIT — M1 displacement is present but the upstream ICT model did not publish a CANDIDATE; inspect its status/sequence flags.';
+          : ict?.ict?.m1MssRetest?.confirmed !== true
+            ? 'ICT WAIT — M1 displacement confirmed; waiting for a later retest and a following hold candle.'
+            : 'ICT WAIT — complete M1 sequence is present but upstream model did not publish a CANDIDATE; inspect status/sequence flags.';
     return {
       ...base,
       status: 'WAIT',
@@ -201,14 +204,14 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
         fvgRequired: false,
         obRequired: false,
         bosRequired: false,
-        higherTimeframesAdvisoryOnly: true
+        higherTimeframesAdvisoryOnly: true, m5DirectionRequired:true
       },
       multiTimeframe: topDown,
       ict: {
         ...(ict?.ict || {}),
         externalOnly: true,
         executionTimeframe: 'M1',
-        m5Role: 'CONTEXT_ONLY',
+        m5Role: 'CLOSED_STRUCTURAL_DIRECTION_REQUIRED',
         entryReady: false
       },
       reason: waitReason
@@ -237,17 +240,17 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
       fvgRequired: false,
       obRequired: false,
       bosRequired: false,
-      higherTimeframesAdvisoryOnly: true
+      higherTimeframesAdvisoryOnly: true, m5DirectionRequired:true
     },
     multiTimeframe: topDown,
     ict: {
       ...ict.ict,
       externalOnly: true,
       executionTimeframe: 'M1',
-      m5Role: 'CONTEXT_ONLY',
+      m5Role: 'CLOSED_STRUCTURAL_DIRECTION_REQUIRED',
       sequence: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> M1_RETEST_HOLD',
       entryReady: true
     },
-    reason: `UNIFIED ICT ${ictSide} — confirmed external ${String(externalSweep.name).toUpperCase()} sweep, closed M1 MSS/CHoCH, displacement and M1 retest/hold. M5/FVG/OB/BOS/HTF alignment are context only.`
+    reason: `UNIFIED ICT ${ictSide} — confirmed external ${String(externalSweep.name).toUpperCase()} sweep, closed M1 MSS/CHoCH, displacement and M1 retest/hold. M5 direction aligned; FVG/OB/BOS/H1 alignment are context only.`
   };
 }

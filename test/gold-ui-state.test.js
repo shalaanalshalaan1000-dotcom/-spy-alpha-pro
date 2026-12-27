@@ -20,7 +20,7 @@ test('a saved legacy gold trade is visibly distinguished from the new liquidity-
  const old=context.goldSignalReading({...active,strategy:'ICT_EXTERNAL_SWEEP_M5_MSS_RETEST'}).plan;
  assert.equal(old.legacyPlan,true);assert.match(old.scenarioLabel,/خطة سابقة/);
  assert.match(old.missingCondition,/الإشارات التالية/);assert.equal(old.entry,4189);
- const current=context.goldSignalReading({...active,strategy:'ICT_LIQUIDITY_HUNT_M5_MSS_RETEST'}).plan;
+ const current=context.goldSignalReading({...active,strategy:'ICT_EXTERNAL_SWEEP_M1_MSS_RETEST'}).plan;
  assert.equal(current.legacyPlan,false);assert.match(current.scenarioLabel,/اصطياد سيولة مؤكد/);
 });
 test('trade evidence from another signal is never presented as matching active evidence',()=>{

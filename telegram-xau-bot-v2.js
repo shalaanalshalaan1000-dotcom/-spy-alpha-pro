@@ -261,7 +261,7 @@ function sessionRetestMessage(x,side,bar,st,rows=[],now=Date.now()){
   const title=momentum?'MOMENTUM ACCEPTANCE CONFIRMED':'RETEST CONFIRMED';
   const sequence=momentum?'external level event → decisive M5 close → next M5 no-reclaim hold':'external level event → M5 retest/hold';
   const gate=momentum?'external level event + decisive M5 close + next M5 no-reclaim hold':'external level event + M5 retest/hold';
-  return `${buy?'🟢':'🔴'} XAUUSD — ${x.label||x.id} ${title}\n✅ ${tradeSide} continuation: ${sequence}\n📍 المستوى المكسور: ${n(level)}\n🎯 منطقة إعادة الاختبار المرجعية: ${n(zoneLo)} – ${n(zoneHi)}\n💵 Entry reference: ${n(entry)}\n🛑 SL: ${n(sl)}\n📏 مسافة الوقف: ${risk.toFixed(2)}\n${targetLines.join('\n')}\n📊 Advisory model: ${st.continuationModelSide||'WAIT'} • confidence ${Math.round(Number(st.continuationConfidence)||0)}% • ${st.continuationModelAligned?'aligned':'not gating'}\n🧠 Execution gate: ${gate}.\n🧩 OB / FVG / iFVG / BOS + model alignment = confluence only; لا تفتح الصفقة وحدها ولا تمنعها.\n🧱 الوقف خلف ${buy?'قاع':'قمة'} شمعة تأكيد M5 + buffer\n⚠️ لا تطارد الدخول إذا ابتعد السعر بعد شمعة التأكيد.`;
+  return `${buy?'🟢':'🔴'} XAUUSD — ${x.label||x.id} ${title}\n✅ ${tradeSide} continuation: ${sequence}\n📍 المستوى المكسور: ${n(level)}\n🎯 منطقة إعادة الاختبار المرجعية: ${n(zoneLo)} – ${n(zoneHi)}\n💵 Entry reference: ${n(entry)}\n🛑 SL: ${n(sl)}\n📏 مسافة الوقف: ${risk.toFixed(2)}\n${targetLines.join('\n')}\n📊 Advisory model: ${st.continuationModelSide||'WAIT'} • heuristic score ${Math.round(Number(st.continuationConfidence)||0)}/100 (not probability) • ${st.continuationModelAligned?'aligned':'not gating'}\n🧠 Execution gate: ${gate}.\n🧩 OB / FVG / iFVG / BOS + model alignment = confluence only; لا تفتح الصفقة وحدها ولا تمنعها.\n🧱 الوقف خلف ${buy?'قاع':'قمة'} شمعة تأكيد M5 + buffer\n⚠️ لا تطارد الدخول إذا ابتعد السعر بعد شمعة التأكيد.`;
 }
 function sessionFailedBreakMessage(x,side,bar,st){
   const failedHighBreak=side==='HIGH',reversal=failedHighBreak?'SELL':'BUY';
@@ -308,7 +308,7 @@ async function maybeSendSessionEarlyExit(s,x,side,bar,st,now=Date.now()){
 }
 function sessionReversalMssMessage(x,side,bar,st){
   const buy=side==='LOW',expected=buy?'BUY':'SELL',trigger=buy?bar.high:bar.low;
-  return `🔄 XAUUSD — ${x.label||x.id} ${expected} STRUCTURE SHIFT DETECTED\n✅ بعد false break ظهر M5 shift موافق للانعكاس\n📍 Session level: ${n(st.level)}\n🧭 MSS trigger: ${n(trigger)}\n📊 Advisory model: ${st.reversalModelSide||'WAIT'} • confidence ${Math.round(Number(st.reversalConfidence)||0)}% • ${st.reversalModelAligned?'aligned':'not gating'}\n🧠 ICT execution gate: external sweep + M5 MSS; model/confidence are advisory only\n⏳ WAIT FOR M5 RETEST — لا دخول قبل إعادة الاختبار.`;
+  return `🔄 XAUUSD — ${x.label||x.id} ${expected} STRUCTURE SHIFT DETECTED\n✅ بعد false break ظهر M5 shift موافق للانعكاس\n📍 Session level: ${n(st.level)}\n🧭 MSS trigger: ${n(trigger)}\n📊 Advisory model: ${st.reversalModelSide||'WAIT'} • heuristic score ${Math.round(Number(st.reversalConfidence)||0)}/100 (not probability) • ${st.reversalModelAligned?'aligned':'not gating'}\n🧠 ICT execution gate: external sweep + M5 MSS; model/confidence are advisory only\n⏳ WAIT FOR M5 RETEST — لا دخول قبل إعادة الاختبار.`;
 }
 function sessionTradeTargets(rows,tradeSide,entry,now=Date.now()){
   const buy=tradeSide==='BUY',price=Number(entry);
@@ -711,7 +711,7 @@ async function botCommandLoop(){
 }
 function targetMessage(s){
   const side=sideOf(s),confidence=Math.round(confidenceOf(s)),icon=side==='BUY'?'🟢':'🔴',entry=entryOf(s),sl=stopOf(s),t=targetsOf(s),sizing=lotSizingLines(entry,sl);
-  return `${icon} XAUUSD — ${side}\n✅ CONFIRMED\n📊 الثقة: ${confidence}%\n💵 الدخول: ${money(entry)}\n🛑 SL: ${n(sl)}\n🎯 TP1: ${n(t[0])}\n🎯 TP2: ${n(t[1])}\n🎯 TP3: ${n(t[2])}\n🎯 TP4: ${n(t[3])}${sizing.length?'\n\n'+sizing.join('\n'):''}`;
+  return `${icon} XAUUSD — ${side}\n✅ CONFIRMED\n📊 درجة إعداد ICT: ${confidence}/100 (تقييم فني، ليست احتمالية نجاح)\n💵 الدخول: ${money(entry)}\n🛑 SL: ${n(sl)}\n🎯 TP1: ${n(t[0])}\n🎯 TP2: ${n(t[1])}\n🎯 TP3: ${n(t[2])}\n🎯 TP4: ${n(t[3])}${sizing.length?'\n\n'+sizing.join('\n'):''}`;
 }
 function withTradeId(message,signalId){
   return message && signalId ? `${message}\n🆔 ${signalId}` : message;
@@ -736,7 +736,7 @@ function tradeManagementMessage(s){
     return `⛔ XAUUSD — STOP / EXIT TRADE
 🚪 اخرج من صفقة ${side}
 🧱 M5/ICT structure: ${structure} • M5 ${m5}
-📊 Advisory model: ${modelSide} • ${confidence}%
+📊 Advisory model score: ${modelSide} • ${confidence}/100 (not probability)
 💵 السعر الآن: ${live}
 🧠 ${d.reason||'تم تأكيد إبطال البنية على M5.'}
 ⚠️ هذا قرار إدارة للصفقة الحالية، وليس إشارة دخول عكسية.`;
@@ -942,12 +942,12 @@ async function tick(){
         sent.managementKey=null;
         sent.exitAdvised=false;
         recentKeys.set(key,now);
-        console.log(`[telegram-xau-confirmed] sent+locked ${side} ${Math.round(confidence)}% entry=${n(entry)} SL=${n(sl)} key=${key} msg=${messageId||'na'}`);
+        console.log(`[telegram-xau-confirmed] sent+locked ${side} score=${Math.round(confidence)}/100 entry=${n(entry)} SL=${n(sl)} key=${key} msg=${messageId||'na'}`);
       }else if(sameLockedTrade&&sent.above&&sent.key===key&&sent.messageId&&text!==sent.lastText&&now-sent.lastEditMs>=EDIT_MIN_MS){
         await edit(sent.messageId,text);
         sent.lastText=text;
         sent.lastEditMs=now;
-        console.log(`[telegram-xau-confirmed] edited locked ${side} ${Math.round(confidence)}% key=${key} msg=${sent.messageId}`);
+        console.log(`[telegram-xau-confirmed] edited locked ${side} score=${Math.round(confidence)}/100 key=${key} msg=${sent.messageId}`);
       }
       if(sameLockedTrade||tradeLock.key===key){
         await sendTargetHits(s);

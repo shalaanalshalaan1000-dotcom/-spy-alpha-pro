@@ -69,12 +69,15 @@ function getJson(path) {
   });
 }
 
+function publicJson(value){
+  const privateSizing=new Set(['balanceUsd','accountBalanceUsd','accountBalance','recommendedLot','maxLot','safeLot','actualRiskUsd','estimatedRiskUsd','estimatedRiskPct','safeRiskUsd','maxRiskUsd','riskBudgetUsd','riskAmountUsd','lotSizing']);
+  return JSON.stringify(value,(key,val)=>privateSizing.has(key)?undefined:val);
+}
 function mapIndicator(source = {}) {
   const sourceStatus = String(source.status || '').toUpperCase();
   const tradeState = source.tradeState || source.agentStack?.tradeState || {};
   const activeTrade = Boolean(
-    tradeState?.active === true ||
-    (source.signalId && source.entered === true && source.triggered === true && ['ACTIVE','MANAGING','CONFIRMED'].includes(sourceStatus))
+    source.signalId && tradeState?.active === true && tradeState.signalId===source.signalId && source.entered===true && source.triggered===true && ['ACTIVE','MANAGING','CONFIRMED'].includes(sourceStatus)
   );
   const authoritativeSide = activeTrade && ['BUY','SELL'].includes(tradeState?.side)
     ? tradeState.side
@@ -89,7 +92,7 @@ function mapIndicator(source = {}) {
 
   const newsRisk = source.newsRisk || null;
   const blockedByNews = Boolean(newsRisk?.blockEntries);
-  const signal = activeTrade ? (raw === 'BUY' ? 'BULL' : raw === 'SELL' ? 'BEAR' : 'WAIT') : blockedByNews ? 'WAIT' : raw === 'BUY' ? 'BULL' : raw === 'SELL' ? 'BEAR' : 'WAIT';
+  const signal = activeTrade ? (raw === 'BUY' ? 'BULL' : raw === 'SELL' ? 'BEAR' : 'WAIT') : 'WAIT';
   const confidence = Number(source.signalConfidence ?? source.confidence ?? 0);
   const scenarioPlan = source.scenarioPlan || source.momentum?.scenarioPlan || null;
   const agentStack = orchestrateGoldAgents(source);
@@ -98,14 +101,15 @@ function mapIndicator(source = {}) {
   return {
     signal,
     source: 'GOLD_ALPHA_SITE',
-    executable: Boolean(agentStack.decision?.executable),
+    executable: false,
     confidence: Number.isFinite(confidence) ? confidence : 0,
     halfwayTp1Hit: source.halfwayTp1Hit === true,
     halfwayTp1Level: source.halfwayTp1Level ?? null,
     price: Number.isFinite(Number(source.price)) ? Number(source.price) : null,
-    timeframe: 'W1/D1/H4/H1/M15 context / external sweep + M1 MSS/displacement/retest',
+    timeframe: 'M15/M30 external sweep · M5 structural direction · M1 break/retest/hold · H1 advisory',
+    plan: activeTrade?{signalId:source.signalId||tradeState.signalId,entry:source.triggerPrice??source.entry??tradeState.entry,stop:source.stopLoss??tradeState.managedStopLoss??tradeState.initialStopLoss,initialStop:source.originalStopLoss??tradeState.initialStopLoss,targets:[source.target1,source.target2,source.target3,source.target4],hits:source.targetHits||[],priceBasis:'OANDA indicative quote, not Exness fill'}:null,
     provider: source.provider || null,
-    status: activeTrade ? (source.status || 'ACTIVE') : (blockedByNews ? 'NEWS_BLOCK' : (source.status || 'WAIT')),
+    status: activeTrade ? (source.status || 'ACTIVE') : 'WAIT',
     tradeState: activeTrade ? {...tradeState,active:true,side:authoritativeSide||tradeState?.side||source.side||null} : tradeState,
     timeframeAlignment: alignment,
     dol: buildGoldDolMap(source),
@@ -127,7 +131,7 @@ function mapIndicator(source = {}) {
     snr: agentStack.agents?.snr || null,
     architecture: agentStack.architecture,
     agentMode: agentStack.mode,
-    agentDecision: agentStack.decision,
+    agentDecision: {...agentStack.decision,side:activeTrade?authoritativeSide:null,stage:activeTrade?'ACTIVE':'WAIT',action:activeTrade?authoritativeSide:'WAIT',ready:activeTrade,executable:false,reason:source.reason||'Waiting for authoritative XAU signal'},
     decisionSchema: agentStack.decisionSchema,
     agents: agentStack.agents,
     tomorrowOutlook: buildTomorrowOutlook({...source,agents:agentStack.agents}),
@@ -138,6 +142,9 @@ function mapIndicator(source = {}) {
 
 function injectIndicator(html) {
   if (html.includes('siteOwnedIndicator')) return html;
+  // Drop the old equity/options dashboard and its client polling entirely.
+  html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gold Alpha Pro · Pure ICT</title><style>:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#080c15;color:#e8edf7}body{margin:0;padding:12px}main,#siteOwnedIndicator,header{max-width:1150px;margin:12px auto}header{display:flex;align-items:center;justify-content:space-between;padding:16px;border:1px solid #344157;border-radius:14px;background:#101827}h1{margin:0;color:#f6cd76;font-size:23px}header small{color:#a5b2c8}iframe{width:100%;height:480px;border:1px solid #344157;border-radius:12px}a{color:#f6cd76}.gold-plot{padding:12px;background:#101827;border-radius:14px}.gold-plot p{color:#a5b2c8;font-size:13px}@media(max-width:600px){iframe{height:360px}h1{font-size:18px}}</style></head><body><header><div><h1>Gold Alpha Pro</h1><small>Pure ICT · XAUUSD فقط · الإشارات لا تعني تنفيذ أو ربحًا مضمونًا</small></div><a href="/journal">السجل الجديد</a></header><main><section class="gold-plot"><h2>شارت الذهب الفوري · TradingView / OANDA</h2><iframe title="XAUUSD 5m chart" loading="lazy" src="https://s.tradingview.com/widgetembed/?symbol=OANDA%3AXAUUSD&interval=5&theme=dark&style=1&timezone=Asia%2FRiyadh"></iframe><p>الشارت للقراءة؛ الإشارة الوحيدة من محرك الموقع. الأسعار استرشادية وليست تنفيذ الوسيط.</p></section></main></body></html>';
+
 
   const css = `<style>
 #siteOwnedIndicator{margin:14px 0;padding:16px;border:1px solid #36516f;border-radius:16px;background:#0c1320;direction:rtl}
@@ -153,7 +160,7 @@ function injectIndicator(html) {
 @media(max-width:760px){.siteIndicatorMeta{grid-template-columns:1fr 1fr}.tomorrowGrid{grid-template-columns:1fr 1fr}}
 </style>`;
 
-  const panel = `<section id="siteOwnedIndicator"><div class="siteIndicatorTop"><h3>مؤشر الموقع — المصدر الوحيد للإشارة</h3><a class="journalLink" href="/journal">Trade Journal</a></div><div id="siteSignalWord" class="siteWait">WAIT</div><section class="tomorrowRead"><div class="tomorrowHead"><strong>قراءة الغد — ICT Pre-market Plan</strong><span id="tomorrowDate">—</span></div><div class="tomorrowGrid"><div><span>الميل الأساسي</span><strong id="tomorrowBias">BALANCED</strong></div><div><span>جذب السيولة المتوقع</span><strong id="tomorrowDraw">—</strong></div><div><span>قوة السياق</span><strong id="tomorrowScore">0/100</strong></div><div><span>الموقع السعري</span><strong id="tomorrowPd">UNKNOWN</strong></div></div><p id="tomorrowPlan" class="tomorrowPlan">جارٍ بناء قراءة الغد…</p><p id="tomorrowTriggers" class="tomorrowTriggers">لا دخول قبل external sweep → إغلاق M1 MSS + displacement → لمس FVG جديدة بالذيل أو الجسم.</p></section><section class="dolRead" aria-label="ICT Draw on Liquidity"><h4>ICT Draw on Liquidity — W1 / D1 / H4 / H1</h4><div class="dolGrid"><div><span>Weekly DOL</span><strong id="dolW1">—</strong></div><div><span>Daily DOL</span><strong id="dolD1">—</strong></div><div><span>4H structure</span><strong id="dolH4">—</strong></div><div><span>1H structure</span><strong id="dolH1">—</strong></div><div><span>M15 context</span><strong id="dolM15">—</strong></div><div><span>M1 execution sequence</span><strong id="dolM5">—</strong></div><div><span>External TP preview</span><strong id="dolTargets">—</strong></div><div><span>DOL status</span><strong id="dolStatus">—</strong></div></div><p>W1/D1 والجلسات: مستويات خارجية مسماة • H4/H1: قمم وقيعان سياقية غير مثبتة كسيولة خارجية • M15 للسياق وM1 لتأكيد MSS/displacement وإعادة اختبار FVG. هذه الخريطة لا تغيّر أهداف الصفقات النشطة أو بوابة ICT.</p></section><section class="dolRead" aria-label="ICT Internal and External Liquidity"><h4>ICT Liquidity Map — Internal / External + Sequence</h4><div class="dolGrid"><div><span>Dealing Range</span><strong id="dolRange">—</strong></div><div><span>External Pools</span><strong id="dolExternalPools">—</strong></div><div><span>Internal Liquidity</span><strong id="dolInternalPools">—</strong></div><div><span>Liquidity Sweep</span><strong id="dolSweepState">—</strong></div><div><span>MSS + Displacement</span><strong id="dolMssDisplacement">—</strong></div><div><span>Retest / Hold</span><strong id="dolRetestState">—</strong></div><div><span>Entry Status</span><strong id="dolSequenceGate">WAIT</strong></div><div><span>Classification</span><strong id="dolMapQuality">—</strong></div></div><p>السيولة الداخلية تُصنّف فقط إذا توفّر نطاق تداول معروف وكانت القمم/القيعان داخله. القمم غير المثبتة لا تُعامل كسيولة خارجية مؤكدة. الخريطة للقراءة ولا تتجاوز بوابة الدخول الحالية.</p></section><section class="dolRead" aria-label="Gold Liquidity and Timing"><h4>Gold — وقت السيولة والنشاط قبل إشارة الدخول</h4><div class="dolGrid"><div><span>وقت دخول السيولة المرجح • السعودية</span><strong id="goldNextLiquidityTime">—</strong></div><div><span>حالة نافذة التداول</span><strong id="goldLiquidityWindow">—</strong></div><div><span>نشاط تحديثات السعر • Proxy</span><strong id="goldLiquidityActivity">—</strong></div><div><span>قرار الدخول</span><strong id="goldLiquidityGate">WAIT</strong></div></div><p>Tick/quote observation proxy وليس تداولًا فعليًا أو حجم عقود حقيقيًا. لا دخول عندما تنخفض كثافة التحديثات أو قرب نهاية الجلسة، حتى لو اكتمل MSS. لندن ونيويورك حسب التوقيت الصيفي.</p></section><section class="dolRead" id="goldTfAgents" aria-label="Independent Gold Timeframe Agents"><h4>Gold ICT — Independent Timeframe Agents</h4><p>كل Agent يقرأ شموع فريمه المغلقة بشكل مستقل. MSS لا ينتقل بين الفريمات، وهذه القراءة لا تغيّر بوابة الدخول الحالية.</p><div id="goldTfAgentGrid" class="goldTfAgentGrid"><div class="goldTfAgent"><strong>H4 AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>H1 AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>30M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>15M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>1M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div></div></section><div class="siteIndicatorMeta"><div><span>درجة الإعداد</span><strong id="siteSignalConfidence">0/100</strong></div><div><span>50٪ من المسافة إلى TP1</span><strong id="siteTp1Half">—</strong></div><div><span>السعر</span><strong id="siteSignalPrice">—</strong></div><div><span>الحالة</span><strong id="siteSignalStatus">WAIT</strong></div><div><span>Market Bias</span><strong id="siteMarketBias">—</strong></div><div><span>SNR — عامل مساعد</span><strong id="siteGoldSnr">—</strong></div><div><span>BUY Zone</span><strong id="siteBuyZone">—</strong></div><div><span>SELL Zone</span><strong id="siteSellZone">—</strong></div><div><span>M1 Trigger</span><strong id="siteZoneTrigger">WAIT</strong></div><div><span>Chart Patterns — M15 (قراءة فقط)</span><strong id="siteChartPattern">—</strong></div><div><span>الشمعة المهمة</span><strong id="siteKeyCandle">—</strong></div><div><span>HTF FVG — دعم إضافي</span><strong id="siteHtfFvg">—</strong></div><div><span>ICT Month 1 — Price Delivery</span><strong id="siteIctDelivery">—</strong></div><div><span>Premium / Discount + EQ</span><strong id="siteIctLocation">—</strong></div><div><span>External Liquidity Draw</span><strong id="siteIctDraw">—</strong></div><div><span>ICT Reference Point</span><strong id="siteIctReference">—</strong></div><div><span>ICT Month 3 — Sponsorship</span><strong id="siteIctMonth3">—</strong></div><div><span>Month 3 Evidence</span><strong id="siteIctMonth3Detail">—</strong></div><div><span>M1 MSS — تأكيد الدخول</span><strong id="siteM5Mss">—</strong></div><div><span>M1 FVG Retest</span><strong id="siteM5Retest">—</strong></div><div><span>Confluence</span><strong id="siteConfluence">WAITING</strong></div><div><span>ICT Month 5 — Institutional Swing</span><strong id="siteMonth5Swing">—</strong></div><div><span>ICT Month 5 — Open Float</span><strong id="siteMonth5Float">—</strong></div><div><span>ICT Month 5 — PD Arrays</span><strong id="siteMonth5Pd">—</strong></div><div><span>ICT Month 5 — 20/40/60D</span><strong id="siteMonth5Quarterly">—</strong></div><div><span>Macro Bias</span><strong id="siteMacroBias">—</strong></div><div><span>H4 Trend Alignment — استرشادي فقط</span><strong id="siteTrendAlignment">—</strong></div><div><span>Top-down TFs</span><strong id="siteTimeframeChain">—</strong></div><div><span>ICT Month 6 — HTF Support</span><strong id="siteMonth6Htf">—</strong></div><div><span>ICT Month 6 — PD Array</span><strong id="siteMonth6Pd">—</strong></div><div><span>حالة الأخبار</span><strong id="siteNewsRisk">جارٍ الفحص…</strong></div><div><span>الخبر المؤثر</span><strong id="siteNewsEvent">—</strong></div><div><span>التنفيذ</span><strong id="siteSignalExecutable">غير تنفيذي</strong></div><div><span>المصدر</span><strong>Gold Alpha Site</strong></div><div><span>Agent Stage</span><strong id="siteAgentStage">WAIT</strong></div><div><span>Risk Agent</span><strong id="siteRiskAgent">—</strong></div><div><span>Trade Manager</span><strong id="siteTradeManager">OBSERVE</strong></div><div><span>Agent Mode</span><strong id="siteAgentMode">OBSERVE_ONLY</strong></div><div><span>BRAIN</span><strong id="siteBrain">NEUTRAL</strong></div><div><span>REFLEX</span><strong id="siteReflex">WAIT</strong></div><div><span>Risk State</span><strong id="siteRiskState">BLOCKED</strong></div><div><span>ICT Month 2 — Risk</span><strong id="siteMonth2Risk">—</strong></div><div><span>سبب القرار</span><strong id="siteSignalReason">—</strong></div></div></section>`;
+  const panel = `<section id="siteOwnedIndicator"><div class="siteIndicatorTop"><h3>مؤشر الموقع — المصدر الوحيد للإشارة</h3><a class="journalLink" href="/journal">Trade Journal</a></div><div id="siteSignalWord" class="siteWait">WAIT</div><p id="siteLivePlan">بانتظار إشارة مؤكدة من المحرك.</p><section class="tomorrowRead"><div class="tomorrowHead"><strong>قراءة الغد — ICT Pre-market Plan</strong><span id="tomorrowDate">—</span></div><div class="tomorrowGrid"><div><span>الميل الأساسي</span><strong id="tomorrowBias">BALANCED</strong></div><div><span>جذب السيولة المتوقع</span><strong id="tomorrowDraw">—</strong></div><div><span>قوة السياق</span><strong id="tomorrowScore">0/100</strong></div><div><span>الموقع السعري</span><strong id="tomorrowPd">UNKNOWN</strong></div></div><p id="tomorrowPlan" class="tomorrowPlan">جارٍ بناء قراءة الغد…</p><p id="tomorrowTriggers" class="tomorrowTriggers">لا دخول قبل external sweep → إغلاق M1 MSS + displacement → إعادة اختبار مستوى MSS ثم شمعة M1 مغلقة أخرى تؤكد الثبات (FVG عامل مساعد اختياري).</p></section><section class="dolRead" aria-label="ICT Draw on Liquidity"><h4>ICT Draw on Liquidity — W1 / D1 / H4 / H1</h4><div class="dolGrid"><div><span>Weekly DOL</span><strong id="dolW1">—</strong></div><div><span>Daily DOL</span><strong id="dolD1">—</strong></div><div><span>4H structure</span><strong id="dolH4">—</strong></div><div><span>1H structure</span><strong id="dolH1">—</strong></div><div><span>M15 context</span><strong id="dolM15">—</strong></div><div><span>M1 execution sequence</span><strong id="dolM5">—</strong></div><div><span>External TP preview</span><strong id="dolTargets">—</strong></div><div><span>DOL status</span><strong id="dolStatus">—</strong></div></div><p>W1/D1 والجلسات: مستويات خارجية مسماة • H4/H1: قمم وقيعان سياقية غير مثبتة كسيولة خارجية • M15 للسياق وM1 لتأكيد MSS/displacement وإعادة اختبار مستوى MSS ثم الثبات؛ FVG اختياري. هذه الخريطة لا تغيّر أهداف الصفقات النشطة أو بوابة ICT.</p></section><section class="dolRead" aria-label="ICT Internal and External Liquidity"><h4>ICT Liquidity Map — Internal / External + Sequence</h4><div class="dolGrid"><div><span>Dealing Range</span><strong id="dolRange">—</strong></div><div><span>External Pools</span><strong id="dolExternalPools">—</strong></div><div><span>Internal Liquidity</span><strong id="dolInternalPools">—</strong></div><div><span>Liquidity Sweep</span><strong id="dolSweepState">—</strong></div><div><span>MSS + Displacement</span><strong id="dolMssDisplacement">—</strong></div><div><span>Retest / Hold</span><strong id="dolRetestState">—</strong></div><div><span>Entry Status</span><strong id="dolSequenceGate">WAIT</strong></div><div><span>Classification</span><strong id="dolMapQuality">—</strong></div></div><p>السيولة الداخلية تُصنّف فقط إذا توفّر نطاق تداول معروف وكانت القمم/القيعان داخله. القمم غير المثبتة لا تُعامل كسيولة خارجية مؤكدة. الخريطة للقراءة ولا تتجاوز بوابة الدخول الحالية.</p></section><section class="dolRead" aria-label="Gold Liquidity and Timing"><h4>Gold — وقت السيولة والنشاط قبل إشارة الدخول</h4><div class="dolGrid"><div><span>وقت دخول السيولة المرجح • السعودية</span><strong id="goldNextLiquidityTime">—</strong></div><div><span>حالة نافذة التداول</span><strong id="goldLiquidityWindow">—</strong></div><div><span>نشاط تحديثات السعر • Proxy</span><strong id="goldLiquidityActivity">—</strong></div><div><span>قرار الدخول</span><strong id="goldLiquidityGate">WAIT</strong></div></div><p>Tick/quote observation proxy وليس تداولًا فعليًا أو حجم عقود حقيقيًا. سياق النشاط استرشادي فقط؛ تُقبل جلسة آسيا عند اكتمال تسلسل ICT وبيانات السعر الحية. لا دخول على سعر قديم أو سوق مغلق.</p></section><section class="dolRead" id="goldTfAgents" aria-label="Independent Gold Timeframe Agents"><h4>Gold ICT — H1 context / M5 direction / M1 execution</h4><p>H1 للسياق، سحب سيولة خارجية مؤكدة M15/M30، اتجاه هيكلي M5، والكسر والتنفيذ M1 فقط.</p><div id="goldTfAgentGrid" class="goldTfAgentGrid"><div class="goldTfAgent"><strong>H1 AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>5M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>15M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div><div class="goldTfAgent"><strong>1M AGENT</strong><span>جارٍ تحميل بيانات الفريم…</span></div></div></section><div class="siteIndicatorMeta"><div><span>درجة إعداد ICT (ليست احتمال ربح)</span><strong id="siteSignalConfidence">0/100</strong></div><div><span>50٪ من المسافة إلى TP1</span><strong id="siteTp1Half">—</strong></div><div><span>السعر</span><strong id="siteSignalPrice">—</strong></div><div><span>الحالة</span><strong id="siteSignalStatus">WAIT</strong></div><div hidden><span>Market Bias</span><strong id="siteMarketBias">—</strong></div><div hidden><span>SNR — عامل مساعد</span><strong id="siteGoldSnr">—</strong></div><div hidden><span>BUY Zone</span><strong id="siteBuyZone">—</strong></div><div hidden><span>SELL Zone</span><strong id="siteSellZone">—</strong></div><div><span>M1 Trigger</span><strong id="siteZoneTrigger">WAIT</strong></div><div hidden><span>Chart Patterns — M15 (قراءة فقط)</span><strong id="siteChartPattern">—</strong></div><div><span>الشمعة المهمة</span><strong id="siteKeyCandle">—</strong></div><div><span>HTF FVG — دعم إضافي</span><strong id="siteHtfFvg">—</strong></div><div><span>ICT Month 1 — Price Delivery</span><strong id="siteIctDelivery">—</strong></div><div><span>Premium / Discount + EQ</span><strong id="siteIctLocation">—</strong></div><div><span>External Liquidity Draw</span><strong id="siteIctDraw">—</strong></div><div><span>ICT Reference Point</span><strong id="siteIctReference">—</strong></div><div><span>ICT Month 3 — Sponsorship</span><strong id="siteIctMonth3">—</strong></div><div><span>Month 3 Evidence</span><strong id="siteIctMonth3Detail">—</strong></div><div><span>M1 MSS — تأكيد الدخول</span><strong id="siteM5Mss">—</strong></div><div><span>M1 MSS Retest + Hold</span><strong id="siteM5Retest">—</strong></div><div hidden><span>Confluence</span><strong id="siteConfluence">WAITING</strong></div><div><span>ICT Month 5 — Institutional Swing</span><strong id="siteMonth5Swing">—</strong></div><div><span>ICT Month 5 — Open Float</span><strong id="siteMonth5Float">—</strong></div><div><span>ICT Month 5 — PD Arrays</span><strong id="siteMonth5Pd">—</strong></div><div><span>ICT Month 5 — 20/40/60D</span><strong id="siteMonth5Quarterly">—</strong></div><div hidden><span>Macro Bias</span><strong id="siteMacroBias">—</strong></div><div hidden><span>H4 Trend Alignment — استرشادي فقط</span><strong id="siteTrendAlignment">—</strong></div><div hidden><span>Top-down TFs</span><strong id="siteTimeframeChain">—</strong></div><div hidden><span>ICT Month 6 — HTF Support</span><strong id="siteMonth6Htf">—</strong></div><div hidden><span>ICT Month 6 — PD Array</span><strong id="siteMonth6Pd">—</strong></div><div><span>حالة الأخبار</span><strong id="siteNewsRisk">جارٍ الفحص…</strong></div><div><span>الخبر المؤثر</span><strong id="siteNewsEvent">—</strong></div><div><span>التنفيذ</span><strong id="siteSignalExecutable">غير تنفيذي</strong></div><div><span>المصدر</span><strong>Gold Alpha Site</strong></div><div><span>Agent Stage</span><strong id="siteAgentStage">WAIT</strong></div><div hidden><span>Risk Agent</span><strong id="siteRiskAgent">—</strong></div><div hidden><span>Trade Manager</span><strong id="siteTradeManager">OBSERVE</strong></div><div><span>Agent Mode</span><strong id="siteAgentMode">OBSERVE_ONLY</strong></div><div hidden><span>BRAIN</span><strong id="siteBrain">NEUTRAL</strong></div><div hidden><span>REFLEX</span><strong id="siteReflex">WAIT</strong></div><div hidden><span>Risk State</span><strong id="siteRiskState">BLOCKED</strong></div><div><span>ICT Month 2 — Risk</span><strong id="siteMonth2Risk">—</strong></div><div><span>سبب القرار</span><strong id="siteSignalReason">—</strong></div></div></section>`;
 
   const js = `<script>
 (function(){
@@ -162,17 +169,17 @@ function injectIndicator(html) {
    const r=await fetch('/api/site-indicator',{cache:'no-store'});const s=await r.json();
    const word=document.getElementById('siteSignalWord');if(!word)return;
    const sourceStatus=String(s.status||'').toUpperCase(),trade=s.tradeState||{},activeTrade=Boolean(trade.active===true||(['ACTIVE','MANAGING','CONFIRMED'].includes(sourceStatus)&&['BUY','SELL'].includes(trade.side||s.agentDecision?.side))),activeSide=['BUY','SELL'].includes(trade.side)?trade.side:(['BUY','SELL'].includes(s.agentDecision?.side)?s.agentDecision.side:null);
-   word.textContent=s.signal||'WAIT';word.className=s.status==='NEWS_BLOCK'?'siteNewsBlock':s.signal==='BULL'?'siteBull':s.signal==='BEAR'?'siteBear':'siteWait';
+   word.textContent=activeTrade&&activeSide?'CONFIRMED '+activeSide:'WAIT';const plan=s.plan,fmt=x=>x==null||!Number.isFinite(Number(x))?'—':Number(x).toFixed(3);document.getElementById('siteLivePlan').textContent=activeTrade&&plan?[plan.signalId,'Entry '+fmt(plan.entry),'SL '+fmt(plan.stop),...plan.targets.map((t,i)=>t==null?null:'TP'+(i+1)+' '+fmt(t)+(plan.hits[i]?' ✓':'')).filter(Boolean)].join(' • '):'بانتظار اكتمال M15/M30 sweep → M5 direction → closed M1 MSS + retest/hold.';word.className=s.status==='NEWS_BLOCK'?'siteNewsBlock':s.signal==='BULL'?'siteBull':s.signal==='BEAR'?'siteBear':'siteWait';
    document.getElementById('siteSignalConfidence').textContent=Math.round(Number(s.confidence)||0)+'/100';
    document.getElementById('siteTp1Half').textContent=activeTrade?(s.halfwayTp1Hit?'✓ وصل نصف المسافة للهدف الأول':'بانتظار نصف المسافة للهدف الأول')+(s.halfwayTp1Level!=null?' • '+Number(s.halfwayTp1Level).toFixed(3):''):'—';
-   document.getElementById('siteSignalPrice').textContent=Number.isFinite(Number(s.price))?Number(s.price).toFixed(2):'—';
+   document.getElementById('siteSignalPrice').textContent=s.price!=null&&Number.isFinite(Number(s.price))?Number(s.price).toFixed(2):'—';
    document.getElementById('siteSignalStatus').textContent=s.status||'WAIT';
    const tfAgents=s.timeframeAgents?.timeframes||{};
    const tfGrid=document.getElementById('goldTfAgentGrid');
    if(tfGrid){
     const moneyTf=v=>Number.isFinite(Number(v))?Number(v).toFixed(2):'—';
     const timeTf=v=>{if(v==null)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?String(v):d.toLocaleString('en-GB',{timeZone:'Asia/Riyadh',hour12:false});};
-    tfGrid.innerHTML=['H4','H1','M30','M15','M1'].map(k=>{
+    tfGrid.innerHTML=['H1','M15','M5','M1'].map(k=>{
      const a=tfAgents[k]||{},liq=a.liquidity||{},sw=a.sweep||{},m=a.mss||{};
      const bias=String(a.bias||'UNKNOWN'),biasClass=bias==='BULLISH'?'bull':bias==='BEARISH'?'bear':'wait';
      const mssText=m.status==='CONFIRMED'?(m.direction+' • close broke '+moneyTf(m.brokenSwing)):(m.status==='NONE'?'NONE on latest closed candle':'INSUFFICIENT DATA');
@@ -265,7 +272,7 @@ function injectIndicator(html) {
    document.getElementById('siteSignalExecutable').textContent=s.executable?'تنفيذي':'قراءة فقط';
    const nr=s.newsRisk||{};
    const newsLabel=nr.blockEntries?'⛔ إيقاف صفقات — خبر مؤثر':nr.dayHasHighImpactUsd?'⚠️ يوم أخبار USD':'✅ أخبار طبيعية';
-   document.getElementById('siteNewsRisk').textContent=nr.available===false?'⚠️ مصدر الأخبار غير متاح — الصفقات موقوفة':newsLabel;
+   document.getElementById('siteNewsRisk').textContent=nr.available===false?'⚠️ مصدر الأخبار غير متاح — استرشادي فقط':newsLabel;
    const ev=nr.activeEvent||nr.nextEvent||null;
    document.getElementById('siteNewsEvent').textContent=ev?.title||'لا يوجد خبر أمريكي مؤثر قريب';
    const ad=s.agentDecision||{},ags=s.agents||{},risk=ags.risk||{},tm=ags.tradeManager||{};
@@ -280,7 +287,7 @@ function injectIndicator(html) {
    const m2=s.riskFramework||s.ict?.month2Risk||{};
    const m2El=document.getElementById('siteMonth2Risk');
    if(m2El)m2El.textContent=m2.riskDistance!=null?(m2.primaryBeyond3R?('3R '+money(m2.threeRPrice)+' • 50% اختياري ثم Primary liquidity'):('Primary liquidity قبل 3R • لا نفرض هدف 3R')):'—';
-   document.getElementById('siteSignalReason').textContent=(activeTrade&&activeSide?('[TRADE STATE] '+activeSide+' CONFIRMED • Entry/SL/Targets locked until TP/SL/invalidation • '):'')+(md.reason?('[Trade Manager] '+md.reason+' • '):'')+(ad.reason?('[Agents] '+ad.reason+' • '):'')+(s.reason||'—');
+   document.getElementById('siteSignalReason').textContent=(activeTrade&&activeSide?('[TRADE STATE] '+activeSide+' CONFIRMED • Entry/SL/Targets locked until TP/SL/invalidation • '):'')+(s.reason||'—');
   }catch(e){const word=document.getElementById('siteSignalWord');if(word){word.textContent='WAIT';word.className='siteWait';}}
  }
  // Three seconds is fast enough for a 5m execution model and cuts needless internal polling by ~67%.
@@ -297,6 +304,10 @@ function injectIndicator(html) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
+  if(/^\/api\/(?:config$|telegram\/run$|telegram\/test$|scan|speculative|analyze(?:\/|$)|options(?:\/|$)|spx(?:[-/]|$))/.test(url.pathname)){
+    res.writeHead(410,{'content-type':'application/json','cache-control':'no-store'});
+    return res.end(JSON.stringify({status:'REMOVED',reason:'XAUUSD only'}));
+  }
   if (req.method === 'POST' && url.pathname === '/api/telegram/webhook') {
     return handleTelegramWebhook(req, res);
   }
@@ -332,13 +343,17 @@ const server = http.createServer(async (req, res) => {
       const payload = observeOnly
         ? {...withGoldTimeframeAlignment(upstream.data), agentStack:orchestrateGoldAgents(upstream.data)}
         : withGoldTimeframeAlignment(applyAgentExecutionGate(upstream.data));
+      const active=Boolean(payload.tradeState?.active&&payload.signalId&&['ACTIVE','MANAGING'].includes(payload.status)&&['BUY','SELL'].includes(payload.side));
+      const authoritativeDecision={...payload.agentStack?.decision,stage:active?payload.status:'WAIT',side:active?payload.side:null,ready:active,executable:false,action:active?payload.side:'WAIT',manualAction:active?payload.side:'WAIT',reason:payload.reason||'Waiting for authoritative XAU signal',advisoryOnly:true};
+      payload.agentDecision=authoritativeDecision;
+      if(payload.agentStack)payload.agentStack={...payload.agentStack,decision:authoritativeDecision};
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
         'access-control-allow-origin': '*',
         'x-gold-alpha-build': BUILD_TAG
       });
-      return res.end(JSON.stringify(payload));
+      return res.end(publicJson(payload));
     } catch (error) {
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
@@ -365,7 +380,7 @@ const server = http.createServer(async (req, res) => {
         'access-control-allow-origin': '*',
         'x-gold-alpha-build': BUILD_TAG
       });
-      return res.end(JSON.stringify(payload));
+      return res.end(publicJson(payload));
     } catch (error) {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({architecture:'GOLD_AGENT_STACK_V2_BRAIN_REFLEX',symbol:'XAUUSD',mode:'OBSERVE_ONLY',decision:{stage:'WAIT',side:'WAIT',ready:false,executable:false,reason:'Agent upstream unavailable'},agents:{},updatedAt:new Date().toISOString()}));
@@ -382,7 +397,7 @@ const server = http.createServer(async (req, res) => {
         'access-control-allow-origin': '*',
         'x-gold-alpha-build': BUILD_TAG
       });
-      return res.end(JSON.stringify(payload));
+      return res.end(publicJson(payload));
     } catch (error) {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({
