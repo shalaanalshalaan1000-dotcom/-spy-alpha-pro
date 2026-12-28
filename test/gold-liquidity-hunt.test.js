@@ -84,3 +84,17 @@ test('a retest invalidated on a subsequent bar cannot be replayed',()=>{
   const x=liquidityHuntRetest([retest,bar(8,99,102,98,101),{...retest,t:9*span},holdBar], 'SELL',seq.firstMss,1,111);
   assert.equal(x.confirmed,false);assert.equal(x.invalidated,true);
 });
+
+
+test('the protected swing and its original MSS remain observable after 192 later candles',()=>{
+  const oneMinute=60000, convert=b=>({...b,t:b.t/span*oneMinute});
+  const initial=[...lead,breakBar,retest,holdBar].map(convert);
+  const tail=Array.from({length:250},(_,i)=>({t:(i+9)*oneMinute,open:99.4,high:99.8,low:98.9,close:99.4}));
+  const original=liquidityHuntSequence(initial,'SELL',6*oneMinute,1,oneMinute);
+  const extended=liquidityHuntSequence([...initial,...tail],'SELL',6*oneMinute,1,oneMinute);
+  assert.deepEqual(extended.firstMss,original.firstMss);
+  assert.deepEqual(extended.protectedSwing,original.protectedSwing);
+  assert.equal(extended.firstMss.closeT,7*oneMinute,'old MSS timestamp must not become a new signal');
+  const held=liquidityHuntRetest([...initial,...tail],'SELL',extended.firstMss,1,111);
+  assert.equal(held.holdT,8*oneMinute,'original hold time remains unchanged');
+});
