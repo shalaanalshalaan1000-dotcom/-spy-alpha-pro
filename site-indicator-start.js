@@ -166,7 +166,7 @@ function injectIndicator(html) {
 (function(){
  async function refreshSiteIndicator(){
   try{
-   const r=await fetch('/api/site-indicator',{cache:'no-store'});const s=await r.json();
+   const r=await fetch('/api/site-indicator',{cache:'no-store'});if(r.ok===false)throw new Error('HTTP '+r.status);const s=await r.json();
    const word=document.getElementById('siteSignalWord');if(!word)return;
    const sourceStatus=String(s.status||'').toUpperCase(),trade=s.tradeState||{},activeTrade=Boolean(trade.active===true||(['ACTIVE','MANAGING','CONFIRMED'].includes(sourceStatus)&&['BUY','SELL'].includes(trade.side||s.agentDecision?.side))),activeSide=['BUY','SELL'].includes(trade.side)?trade.side:(['BUY','SELL'].includes(s.agentDecision?.side)?s.agentDecision.side:null);
    word.textContent=activeTrade&&activeSide?'CONFIRMED '+activeSide:'WAIT';const plan=s.plan,fmt=x=>x==null||!Number.isFinite(Number(x))?'—':Number(x).toFixed(3);document.getElementById('siteLivePlan').textContent=activeTrade&&plan?[plan.signalId,'Entry '+fmt(plan.entry),'SL '+fmt(plan.stop),...plan.targets.map((t,i)=>t==null?null:'TP'+(i+1)+' '+fmt(t)+(plan.hits[i]?' ✓':'')).filter(Boolean)].join(' • '):'بانتظار اكتمال M15/M30 sweep → M5 direction → closed M1 MSS + retest/hold.';word.className=s.status==='NEWS_BLOCK'?'siteNewsBlock':s.signal==='BULL'?'siteBull':s.signal==='BEAR'?'siteBear':'siteWait';
@@ -183,9 +183,13 @@ function injectIndicator(html) {
     tfGrid.innerHTML=['H1','M30','M15','M5','M1'].map(k=>{
      const a=tfAgents[k]||{},liq=a.liquidity||{},sw=a.sweep||{},m=a.mss||{};
      const bias=String(a.bias||'UNKNOWN'),biasClass=bias==='BULLISH'?'bull':bias==='BEARISH'?'bear':'wait';
+     const engine=s.ict||{},ext=engine.legSweep,hasData=a.status==='ACTIVE';
+     const m5Engine=engine.dir5===1?'BUY':engine.dir5===-1?'SELL':engine.dir5===0?'NEUTRAL — الاتجاه غير مكتمل':'بيانات الاتجاه غير متاحة';
+     const authority=k==='M5'?'اتجاه محرك ICT: '+m5Engine:((k==='M15'||k==='M30')&&ext?.tf===Number(k.slice(1))&&ext?.liquidityClass==='EXTERNAL'?'سحب خارجي للمحرك: '+ext.name+' @ '+moneyTf(ext.level):k==='M1'?(engine.sequence1?.firstMss?.mss?'محرك M1: كسر مؤكد':'محرك M1: بانتظار كسر بعد السحب'):'قراءة الفريم استرشادية');
+     const statusLabel=hasData?(s.liveFeedFresh?'بيانات متاحة':'بيانات تاريخية / السعر غير حي'):a.status==='INSUFFICIENT_DATA'?'بيانات غير كافية':'بانتظار بيانات الفريم';
      const mssText=m.status==='CONFIRMED'?(m.direction+' • close broke '+moneyTf(m.brokenSwing)):(m.status==='NONE'?'NONE on latest closed candle':'INSUFFICIENT DATA');
      const sweepText=sw.status==='CONFIRMED'?(sw.side+' swept • '+moneyTf(sw.level)):(sw.status==='NOT_DETECTED'?'No sweep detected':'Unknown');
-     return '<div class="goldTfAgent"><strong>'+k+' AGENT • '+String(a.status||'INSUFFICIENT_DATA').replaceAll('_',' ')+'</strong><span class="'+biasClass+'">Bias: '+bias+'</span><span>Liquidity High: '+moneyTf(liq.high)+' • Low: '+moneyTf(liq.low)+'</span><span>Sweep: '+sweepText+'</span><span>MSS: '+mssText+'</span><span>Closed candles: '+(a.barsAvailable??0)+' • Confirmed: '+timeTf(m.confirmationTime)+'</span><span>'+String(a.reason||'Waiting for timeframe data')+'</span></div>';
+     return '<div class="goldTfAgent"><strong>'+k+' AGENT • '+statusLabel+'</strong><span>'+authority+'</span><span class="'+biasClass+'">قراءة استرشادية: '+(bias==='UNKNOWN'?'غير متاحة':bias)+'</span><span>Liquidity High: '+moneyTf(liq.high)+' • Low: '+moneyTf(liq.low)+'</span><span>Sweep: '+sweepText+'</span><span>MSS: '+mssText+'</span><span>Closed candles: '+(a.barsAvailable??0)+' • Confirmed: '+timeTf(m.confirmationTime)+'</span><span>'+String(a.reason||'Waiting for timeframe data')+'</span></div>';
     }).join('');
    }
    const dol=s.dol||{},dolRows=dol.byTimeframe||{};
@@ -196,7 +200,7 @@ function injectIndicator(html) {
    }
    const execIct=s.ict||{},externalSweep=execIct.legSweep||null;
    const sweepConfirmed=[15,30].includes(externalSweep?.tf)&&externalSweep?.liquidityClass==='EXTERNAL';
-   const m5Direction=execIct.dir5===1?'BUY':execIct.dir5===-1?'SELL':'UNKNOWN / NEUTRAL';
+   const m5Direction=execIct.dir5===1?'BUY':execIct.dir5===-1?'SELL':execIct.dir5===0?'NEUTRAL — الاتجاه غير مكتمل':'بيانات الاتجاه غير متاحة';
    const m1Mss=execIct.sequence1?.firstMss||null,m1MssConfirmed=m1Mss?.mss===true&&m1Mss?.displacement===true;
    const m1Retest=execIct.m1MssRetest||{},hasRetestTimes=m1Retest.t!=null&&m1Retest.holdT!=null&&m1Mss?.closeT!=null;
    const m1RetestHoldConfirmed=Boolean(m1MssConfirmed&&m1Retest.confirmed===true&&hasRetestTimes&&m1Retest.t>=m1Mss.closeT&&m1Retest.holdT===m1Retest.t+60000&&m1Retest.holdT+60000<=Date.parse(s.updatedAt));
@@ -209,7 +213,7 @@ function injectIndicator(html) {
    document.getElementById('dolRange').textContent=lm.dealingRange?(Number(lm.dealingRange.low).toFixed(2)+' – '+Number(lm.dealingRange.high).toFixed(2)):'غير متوفر — لا نخمن النطاق';
    document.getElementById('dolExternalPools').textContent=(ext.count??0)+' • '+fmtPools(ext.pools);
    document.getElementById('dolInternalPools').textContent=inside.rangeKnown?((inside.count??0)+' • '+fmtPools(inside.pools)):'غير مصنّف — النطاق غير متوفر';
-   document.getElementById('dolSweepState').textContent=(sw.confirmed?'CONFIRMED':'NOT CONFIRMED')+' • '+(sw.side||'UNKNOWN');
+   document.getElementById('dolSweepState').textContent=(sw.confirmed?'CONFIRMED':'NOT CONFIRMED')+' • '+(sw.side||'لا يوجد سحب مؤكد');
    document.getElementById('dolMssDisplacement').textContent=(seq.mss?'MSS ✓':'MSS —')+' • '+(seq.displacement?'Displacement ✓':'Displacement —');
    document.getElementById('dolRetestState').textContent=m1RetestHoldConfirmed?'M1 RETEST + CLOSED HOLD ✓':'WAIT FOR M1 RETEST + SUBSEQUENT CLOSED HOLD';
    document.getElementById('dolSequenceGate').textContent=execIct.coreIctEntryReady&&sweepConfirmed&&m1RetestHoldConfirmed?'SEQUENCE OBSERVED • EXISTING GATE STILL REQUIRED':'WAIT • SEQUENCE INCOMPLETE';
@@ -293,7 +297,7 @@ function injectIndicator(html) {
    const m2El=document.getElementById('siteMonth2Risk');
    if(m2El)m2El.textContent=m2.riskDistance!=null?(m2.primaryBeyond3R?('3R '+money(m2.threeRPrice)+' • 50% اختياري ثم Primary liquidity'):('Primary liquidity قبل 3R • لا نفرض هدف 3R')):'—';
    document.getElementById('siteSignalReason').textContent=(activeTrade&&activeSide?('[TRADE STATE] '+activeSide+' CONFIRMED • Entry/SL/Targets locked until TP/SL/invalidation • '):'')+(s.reason||'—');
-  }catch(e){const word=document.getElementById('siteSignalWord');if(word){word.textContent='WAIT';word.className='siteWait';}}
+  }catch(e){const word=document.getElementById('siteSignalWord');if(word){word.textContent='WAIT';word.className='siteWait';}const reason=document.getElementById('siteSignalReason'),priceLabel=document.getElementById('sitePriceLabel');if(reason)reason.textContent='تعذر تحديث البيانات؛ جاري إعادة المحاولة. لا تعتمد على السعر السابق.';if(priceLabel)priceLabel.textContent='آخر سعر متاح · غير مؤكد';}
  }
  // Three seconds is fast enough for a 5m execution model and cuts needless internal polling by ~67%.
  (async function loop(){await refreshSiteIndicator();setTimeout(loop,3000)})();
@@ -348,6 +352,7 @@ const server = http.createServer(async (req, res) => {
       const payload = observeOnly
         ? {...withGoldTimeframeAlignment(upstream.data), agentStack:orchestrateGoldAgents(upstream.data)}
         : withGoldTimeframeAlignment(applyAgentExecutionGate(upstream.data));
+      if (String(upstream.data?.status||'').toUpperCase()==='WAIT' && upstream.data?.reason) payload.reason=upstream.data.reason;
       const active=Boolean(payload.tradeState?.active&&payload.signalId&&['ACTIVE','MANAGING'].includes(payload.status)&&['BUY','SELL'].includes(payload.side));
       const authoritativeDecision={...payload.agentStack?.decision,stage:active?payload.status:'WAIT',side:active?payload.side:null,ready:active,executable:false,action:active?payload.side:'WAIT',manualAction:active?payload.side:'WAIT',reason:payload.reason||'Waiting for authoritative XAU signal',advisoryOnly:true};
       payload.agentDecision=authoritativeDecision;
