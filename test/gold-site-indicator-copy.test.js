@@ -29,3 +29,16 @@ test('closed M1 MSS, later retest and immediately subsequent completed hold are 
  const broken=await render({status:'WAIT',signal:'WAIT',updatedAt:new Date(now).toISOString(),ict:{...ict,m1MssRetest:{...ict.m1MssRetest,holdT:mssClose+120000}}});
  assert.match(broken.get('siteM5Retest').textContent,/بانتظار/);
 });
+test('neutral authoritative M5 and independent bullish reading are distinguished with available data',async()=>{
+ const now=Date.now();
+ const nodes=await render({status:'WAIT',signal:'WAIT',liveFeedFresh:true,updatedAt:new Date(now).toISOString(),
+  ict:{dir5:0,legSweep:{tf:15,name:'m15RangeHigh',level:3640.545,liquidityClass:'EXTERNAL'},sequence1:{firstMss:null}},
+  timeframeAgents:{timeframes:{M5:{status:'ACTIVE',bias:'BULLISH',barsAvailable:120},M15:{status:'ACTIVE',bias:'BEARISH',barsAvailable:79}}}});
+ const grid=nodes.get('goldTfAgentGrid').innerHTML;
+ assert.match(grid,/اتجاه محرك ICT: NEUTRAL — الاتجاه غير مكتمل/);
+ assert.match(grid,/قراءة استرشادية: BULLISH/);
+ assert.match(grid,/سحب خارجي للمحرك: m15RangeHigh @ 3640.55/);
+ assert.match(grid,/بيانات متاحة/);
+ assert.match(nodes.get('dolM15').textContent,/M5 NEUTRAL/);
+ assert.equal(nodes.get('siteSignalWord').textContent,'WAIT');
+});
