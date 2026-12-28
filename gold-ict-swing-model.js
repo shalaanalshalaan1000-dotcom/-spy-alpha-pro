@@ -420,7 +420,7 @@ function selectSweepSequence({m1,m5,m15,m30,side,levels,atr1,atr5,atr15,now}){
   const ttlMinutes=Math.ceil(EXTERNAL_SWEEP_TTL_MS/60_000),m15Lookback=Math.max(32,Math.ceil(ttlMinutes/15)),m30Lookback=Math.max(24,Math.ceil(ttlMinutes/30));
   const rows=[
     ...externalRangeSweeps(m15,side,15,now,m15Lookback),
-    ...externalRangeSweeps(m30,side,30,now,m30Lookback)
+    
   ].filter(x=>now-x.t>=0&&now-x.t<=EXTERNAL_SWEEP_TTL_MS&&sweepStillValid(m1,side,x,atr1));
   let best=null;
   for(const sweep of rows){
@@ -429,9 +429,9 @@ function selectSweepSequence({m1,m5,m15,m30,side,levels,atr1,atr5,atr15,now}){
     const firstMss=seq1?.firstMss??null;
     const firstDisplacement=seq1?.firstDisplacement??null;
     const retest=firstMss?liquidityHuntRetest(m1,side,firstMss,atr1,sweep.extreme):null;
-    const complete=Boolean(firstMss&&firstDisplacement&&retest?.confirmed),progress=(firstMss?1:0)+(firstDisplacement?1:0);
+    const complete=Boolean(firstMss&&firstDisplacement),progress=(firstMss?1:0)+(firstDisplacement?1:0);
     const named=Boolean(sweep?.liquidityClass==='EXTERNAL'),ageMin=Math.max(0,(now-sweep.t)/60000);
-    const quality=(complete&&now-(retest.holdT+60000)<=120000?2000:complete?1000:0)+progress*120+(named?28:0)+(sweep.tf===30?12:10)-ageMin*.08;
+    const quality=(complete&&now-firstMss.closeT<=120000?2000:complete?1000:0)+progress*120+(named?28:0)+(sweep.tf===30?12:10)-ageMin*.08;
     const candidate={sweep,seq5,seq1,firstMss,firstDisplacement,complete,m5Armed:false,quality};
     if(!best||candidate.quality>best.quality||(candidate.quality===best.quality&&sweep.t>best.sweep.t))best=candidate;
   }
@@ -620,7 +620,7 @@ export function month2RiskFramework(side,entry,stop,plan={}){
 export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimeframes={}){
   const price=n(rawPrice),m1all=minuteBars(samples),m5all=aggregate(m1all,5),m15all=aggregate(m1all,15),m30all=aggregate(m1all,30),h1all=aggregate(m1all,60),h4all=aggregate(m1all,240);
   const m1=closed(m1all,1,now),m5=closed(m5all,5,now).filter(b=>b.count===5),m15=closed(m15all,15,now).filter(b=>b.count===15),m30=closed(m30all,30,now).filter(b=>b.count===30),h1=closed(h1all,60,now),h4=closed(h4all,240,now);
-  const base={status:'COLLECTING',action:'WAIT',candidateAction:'WAIT',side:null,strategy:'ICT_LIQUIDITY_HUNT',confidence:0,price:round(price),entry:null,entryLow:null,entryHigh:null,stopLoss:null,target1:null,target2:null,target3:null,target4:null,targetLabels:[],riskReward:null,oneMinuteConfirmed:false,contextBias:'NEUTRAL',ict:null,sampleCount:samples.length,modelTimeframes:{liquidityMap:'H4 -> H1 -> M15',externalReferences:'PWH/PWL + PDH/PDL + Asia/London/New York High/Low',context:'MN1/W1/D1 liquidity-based bias (context only) + H4/H1',bias:'M5 closed structural direction; M15/M30 external range sweep',setup:'External liquidity sweep -> closed M1 MSS/CHoCH + displacement -> M1 retest/hold; FVG/OB/BOS context only',execution:'M1 MSS/CHoCH + displacement + retest/hold after external sweep',timing:'M1'},priceAction:null,technicalRead:null,updatedAt:new Date(now).toISOString(),reason:'ICT engine is collecting enough HTF history'};
+  const base={status:'COLLECTING',action:'WAIT',candidateAction:'WAIT',side:null,strategy:'ICT_LIQUIDITY_HUNT',confidence:0,price:round(price),entry:null,entryLow:null,entryHigh:null,stopLoss:null,target1:null,target2:null,target3:null,target4:null,targetLabels:[],riskReward:null,oneMinuteConfirmed:false,contextBias:'NEUTRAL',ict:null,sampleCount:samples.length,modelTimeframes:{liquidityMap:'H4 -> H1 -> M15',externalReferences:'PWH/PWL + PDH/PDL + Asia/London/New York High/Low',context:'MN1/W1/D1 liquidity-based bias (context only) + H4/H1',bias:'M15 external range sweep; M5/M30 advisory',setup:'External liquidity sweep -> closed M1 MSS/CHoCH + displacement; FVG/OB/BOS context only',execution:'M1 MSS/CHoCH + displacement after external sweep',timing:'M1'},priceAction:null,technicalRead:null,updatedAt:new Date(now).toISOString(),reason:'ICT engine is collecting enough HTF history'};
   if(price==null||m1.length<120||m5.length<30||m15.length<20||h1.length<12||h4.length<3)return base;
 
   const levels=sessionLevels(m15,now,higherTimeframes),session=activeSession(now),dir4=structureDirection(h4),dir1=structureDirection(h1),dir15=structureDirection(m15),dir5=m5StructureDirection(m5),month4Bias=liquidityBasedBias(higherTimeframes);
@@ -653,7 +653,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
     const sweep=seqPick?.sweep??null,sweep5=sweep?.tf===5?sweep:null,sweep1=sweep?.tf===1?sweep:null;
     const namedSweep=Boolean(sweep?.liquidityClass==='EXTERNAL'),freshSweep=Boolean(sweep&&now-sweep.t>=0&&now-sweep.t<=EXTERNAL_SWEEP_TTL_MS);
     const seq5=seqPick?.seq5??null,seq1=seqPick?.seq1??null,firstMss=seqPick?.firstMss??null,firstDisplacement=seqPick?.firstDisplacement??null;
-    const m1Mss=seq1?.firstMss??null,m1Displacement=seq1?.firstDisplacement??null,m1Retest=m1Mss?m5RetestAfterMss(m1,side,m1Mss,atr1,sweep?.extreme):null,coreEntryReady=Boolean(freshSweep&&m1Mss&&m1Displacement&&m1Retest?.confirmed&&dir5===sign);
+    const m1Mss=seq1?.firstMss??null,m1Displacement=seq1?.firstDisplacement??null,m1Retest=m1Mss?m5RetestAfterMss(m1,side,m1Mss,atr1,sweep?.extreme):null,coreEntryReady=Boolean(freshSweep&&m1Mss&&m1Displacement);
     const cisd5=cisdAfter(m5,side,sweep),cisd1=cisdAfter(m1,side,sweep);
     const cisd=[cisd5,cisd1].filter(x=>x?.confirmed).sort((a,b)=>(a.confirmT||Infinity)-(b.confirmT||Infinity))[0]??null;
     const ifvg5=inverseFvgAfterSweep(m5,side,sweep),ifvg1=inverseFvgAfterSweep(m1,side,sweep);
@@ -673,7 +673,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
     return{side,sign,fvg,sweep,sweep5,sweep1,namedSweep,freshSweep,seq5,seq1,firstMss,firstDisplacement,m1Mss,m1Retest,coreEntryReady,cisd,cisd5,cisd1,ifvg,ifvg5,ifvg1,triggerEvent,sequenceAt,origin,freshSequence,freshReversal,dm,bos,freshBos,directionalBreak,patternBonus,patternPenalty,score};
   };
   const buy5Preview=build5Preview('BUY'),sell5Preview=build5Preview('SELL');
-  const reversalWinner=[buy5Preview,sell5Preview].filter(x=>x.coreEntryReady).sort((a,b)=>(b.m1Retest?.t||0)-(a.m1Retest?.t||0)||(b.sweep?.t||0)-(a.sweep?.t||0))[0]??null;
+  const reversalWinner=[buy5Preview,sell5Preview].filter(x=>x.coreEntryReady).sort((a,b)=>(b.m1Mss?.closeT||0)-(a.m1Mss?.closeT||0)||(b.sweep?.t||0)-(a.sweep?.t||0))[0]??null;
   // After an external sweep, only the M1 MSS/CHoCH and M1 retest can arm execution.
   // M5 structure is context only and cannot select or block an entry.
   const armedReversalWinner=[buy5Preview,sell5Preview]
@@ -684,7 +684,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   let setup15=lowerTfWinner&&lowerTfWinner.score>=28
     ?(lowerTfWinner.side==='BUY'?buy15:sell15)
     :(buy15.tieScore>sell15.tieScore?buy15:sell15.tieScore>buy15.tieScore?sell15:(dir15===1?buy15:dir15===-1?sell15:dir1===1?buy15:dir1===-1?sell15:buy15));
-  if((!lowerTfWinner||lowerTfWinner.score<28)&&setup15.coreVotes<1&&dir15===0)return{...base,status:'WAIT',candidateAction:'WAIT',confidence:0,contextBias:dir1===1?'BUY':dir1===-1?'SELL':'NEUTRAL',ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,buy15:{coreVotes:buy15.coreVotes,structureAligned:buy15.structureAligned},sell15:{coreVotes:sell15.coreVotes,structureAligned:sell15.structureAligned},buy5Preview:{score:buy5Preview.score,freshSweep:buy5Preview.freshSweep,freshBos:buy5Preview.freshBos},sell5Preview:{score:sell5Preview.score,freshSweep:sell5Preview.freshSweep,freshBos:sell5Preview.freshBos}},reason:'ICT EXTERNAL WAIT: wait for confirmed closed M15/M30 external dealing-range sweep; internal M1/M5 swings cannot start a setup'};
+  if((!lowerTfWinner||lowerTfWinner.score<28)&&setup15.coreVotes<1&&dir15===0)return{...base,status:'WAIT',candidateAction:'WAIT',confidence:0,contextBias:dir1===1?'BUY':dir1===-1?'SELL':'NEUTRAL',ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,buy15:{coreVotes:buy15.coreVotes,structureAligned:buy15.structureAligned},sell15:{coreVotes:sell15.coreVotes,structureAligned:sell15.structureAligned},buy5Preview:{score:buy5Preview.score,freshSweep:buy5Preview.freshSweep,freshBos:buy5Preview.freshBos},sell5Preview:{score:sell5Preview.score,freshSweep:sell5Preview.freshSweep,freshBos:sell5Preview.freshBos}},reason:'ICT EXTERNAL WAIT: wait for confirmed closed M15 external dealing-range sweep; internal M1/M5 swings cannot start a setup'};
 
   const side=setup15.side,trendSign=setup15.sign;
   const contextAligned=dir4===trendSign,biasAligned=dir1===trendSign,setupAligned=dir15===trendSign;
@@ -706,7 +706,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const m5MssRetest={confirmed:false,sourceTf:'M1_ONLY_EXECUTION'};
   const m1MssRetest=sequence1?.firstMss?{...m5RetestAfterMss(m1,side,sequence1.firstMss,atr1,legSweep?.extreme),sourceTf:'M1'}:{confirmed:false,sourceTf:'M1'};
   // Entry authority requires the complete chronological sequence, including a later M1 retest and a following hold candle.
-  const coreIctEntryReady=Boolean(hasSweep&&sequence1?.firstMss&&sequence1?.firstDisplacement&&m1MssRetest?.confirmed===true&&dir5===trendSign);
+  const coreIctEntryReady=Boolean(hasSweep&&sequence1?.firstMss&&sequence1?.firstDisplacement);
   const shift5=sequence5?.firstAny??null;
   const shift1=sequence1?.firstAny??null;
   const shift15=hasSweep?shiftAfter(m15,side,legSweep.t,atr15):null;
@@ -756,27 +756,25 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const m1FvgRetest=Boolean(coreIctEntryReady&&selectedFvg&&m1.some(b=>b.t>selectedFvg.t&&b.low<=selectedFvg.high&&b.high>=selectedFvg.low));
   const executionReady=coreIctEntryReady;
   const contextSequence=executionReady
-    ?'EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> M1_RETEST_HOLD -> ENTRY'
+    ?'EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> ENTRY'
     :!hasSweep
       ?'WAIT_EXTERNAL_LIQUIDITY_SWEEP'
       :!sequence1?.firstMss
         ?'EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH'
         :!sequence1?.firstDisplacement
           ?'EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> WAIT_M1_DISPLACEMENT'
-          :'EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD';
+          :'EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M5_DIRECTION';
   const sweepAgeMinutes=hasSweep?Math.max(0,round((now-legSweep.t)/60_000,1)):null,sweepExpiresAt=hasSweep?new Date(legSweep.t+EXTERNAL_SWEEP_TTL_MS).toISOString():null;
-  const executionStage=executionReady?'ENTRY_READY':!hasSweep?'WAIT_EXTERNAL_SWEEP':!sequence1?.firstMss?'WAIT_M1_MSS_CHOCH':!sequence1?.firstDisplacement?'WAIT_M1_DISPLACEMENT':'WAIT_M1_RETEST_HOLD';
+  const executionStage=executionReady?'ENTRY_READY':!hasSweep?'WAIT_EXTERNAL_SWEEP':!sequence1?.firstMss?'WAIT_M1_MSS_CHOCH':!sequence1?.firstDisplacement?'WAIT_M1_DISPLACEMENT':'WAIT_M5_DIRECTION';
   const waitReason=!hasSweep
-    ?'ICT WAIT: external liquidity sweep required, followed by a closed M1 MSS/CHoCH, displacement and M1 retest/hold.'
+    ?'ICT WAIT: external liquidity sweep required, followed by a closed M1 MSS/CHoCH, displacement only.'
     :!sequence1?.firstMss
       ?`ICT ARMED: ${String(legSweep?.name||'external liquidity').toUpperCase()} sweep retained; waiting for closed M1 MSS/CHoCH.`
       :!sequence1?.firstDisplacement
         ?'ICT ARMED: closed M1 MSS/CHoCH confirmed; waiting for M1 displacement.'
-        :!m1MssRetest?.confirmed
-          ?'ICT ARMED: M1 MSS/CHoCH and displacement confirmed; waiting for M1 retest/hold. FVG is optional.'
-          :'ICT M1 MSS/CHoCH + displacement + retest/hold confirmed; entry can be evaluated.';
+        :'ICT M1 MSS/CHoCH + displacement confirmed; entry can be evaluated. FVG is optional.';
 
-  if(!executionReady)return{...base,status:'WAIT',candidateAction:side,confidence:0,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady,fvg15,sweep15,dm15,fvg5,sweep5,dm5,bos5,fvg1,sweep1,dm1,bos1,bos15,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,m1MssRetest,coreIctEntryReady,shift1,shift5,shift15,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,triggerConfirmed,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),hasSweep,hasShift,hasDisplacement,hasBos,contextSequence,executionStage,sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000)},reason:(hasSweep&&m1MssRetest?.confirmed&&dir5!==trendSign?'ICT WAIT: closed M5 direction is neutral or opposite; M1 entry blocked.':waitReason)+' FVG/OB/iFVG/BOS and H1 agreement are optional context only.'};
+  if(!executionReady)return{...base,status:'WAIT',candidateAction:side,confidence:0,contextBias:side,oneMinuteConfirmed,ict:{dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),offSession,contextAligned,biasAligned,setupAligned,setupVotes,setupReady,fvg15,sweep15,dm15,fvg5,sweep5,dm5,bos5,fvg1,sweep1,dm1,bos1,bos15,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,m1MssRetest,coreIctEntryReady,shift1,shift5,shift15,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,triggerConfirmed,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),hasSweep,hasShift,hasDisplacement,hasBos,contextSequence,executionStage,sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000)},reason:waitReason+' FVG/OB/iFVG/BOS and H1 agreement are optional context only.'};
 
   const setupType='ICT_EXTERNAL_SWEEP_M1_MSS_CHOCH';
   const fvg=selectedFvg,shiftT=sequence1?.firstMss?.t??firstShift?.t??sequenceShiftT;
@@ -857,5 +855,5 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
   const labels=plan.targets.map(x=>x.label);
   const targetRoles=plan.targets.map(x=>x.role||'EXTENSION');
   const drawOnLiquidity=plan.primaryLiquidity?.label||labels[0]||'OPPOSING_LIQUIDITY';
-  return{...base,status:'CANDIDATE',candidateAction:side,side,strategy:setupType,confidence,confidenceIsProbability:false,confidenceType:'ICT_HEURISTIC_SCORE',contextBias:side,oneMinuteConfirmed,setupId:[side,sequence1?.firstMss?.closeT,m1MssRetest?.holdT].join('|'),entry:round(entry),entryLow:round(entryLow),entryHigh:round(entryHigh),stopLoss:round(stop),target1:targets[0]??null,target2:targets[1]??null,target3:targets[2]??null,target4:targets[3]??null,targetLabels:labels,targetRoles,riskReward:round(plan.rr,2),riskFramework:month2Risk,ict:{month2Risk,setupType,trendContinuation:null,retest:Boolean(m1MssRetest?.confirmed),mode:'ICT_LIQUIDITY_HUNT',phase,dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),dealingRangeHigh:round(rangeHigh),dealingRangeLow:round(rangeLow),rangeContext,month4Bias,liquidityFramework:{model:'LIQUIDITY_HUNT',mssDefinition:'CLOSED_M1_BREAK_OF_OPPOSING_SWING_AFTER_EXTERNAL_SWEEP',chochRole:'WATCH_ONLY_WITHOUT_DISPLACEMENT',externalTriggerOnly:true,externalDefinition:'RANGE_HIGH_LOW_AND_NAMED_HTF_SESSION_POOLS',executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD',internalRole:'FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY',internalCannotStartSetup:true},rejectionBlock,contextAligned,biasAligned,setupAligned,setupReady,executionReady,coreIctEntryReady,executionStage:'ENTRY_READY',sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000),setupVotes,contextSequence,hasSweep,hasShift,hasDisplacement,hasCisd,hasIfvg,hasIfvgRetest,ltfReaction,htfLiquiditySweep,cisd,cisd5,cisd1,inverseFvg:inverseFvg?{...inverseFvg,low:round(inverseFvg.low),high:round(inverseFvg.high),mid:round(inverseFvg.mid)}:null,inverseFvg5,inverseFvg1,hasBos,triggerConfirmed,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,firstShift,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),shift1,shift5,shift15,contShift1,contShift5,continuationDisplacementEvent,sweep:sweep??sweep15,sweep15,sweep5,sweep1,displacement:hasDisplacement,mss:hasShift,bos:hasBos,bos15,bos5,bos1,dm15,dm5,dm1,orderBlock,poi,originFvg:fvg?{...fvg,low:round(fvg.low),high:round(fvg.high),mid:round(fvg.mid)}:null,entryMode:'M1_MSS_CHOCH',directContinuation:true,useDirectContinuation:true,entryZoneAgeMinutes:fvg?round(zoneAgeMs/60000,1):null,minimumTargetMove:plan.minimumTargetMove,mainLiquidity:plan.mainLiquidity,primaryLiquidity:plan.primaryLiquidity,secondaryLiquidity:plan.secondaryLiquidity,drawOnLiquidity,pathConsumed:round(pathConsumed,2),proposedStopDistance:round(risk),maxStopDistanceUsd:round(maxStopDistanceUsd),stopDistanceAdvisory,atr1:round(atr1),atr5:round(atr5),atr15:round(atr15),stopBuffer:round(buffer),offSession},reason:'ICT CORE | '+phase+' | '+contextSequence+' | '+side+' via M1 MSS/CHoCH; FVG optional | CONFLUENCE ONLY: FVG '+Boolean(fvg)+' • OB '+Boolean(orderBlock)+' • iFVG '+Boolean(hasIfvg)+' • BOS '+Boolean(hasBos)+' • HTF alignment '+Boolean(structureAligned)+' | secondary '+String(plan.secondaryLiquidity?.label||labels[0]||'N/A')+' '+round(plan.secondaryLiquidity?.price??targets[0])+' | primary '+String(plan.primaryLiquidity?.label||drawOnLiquidity)+' '+round(plan.primaryLiquidity?.price??targets[0])};
+  return{...base,status:'CANDIDATE',candidateAction:side,side,strategy:setupType,confidence,confidenceIsProbability:false,confidenceType:'ICT_HEURISTIC_SCORE',contextBias:side,oneMinuteConfirmed,setupId:[side,sequence1?.firstMss?.closeT].join('|'),entry:round(entry),entryLow:round(entryLow),entryHigh:round(entryHigh),stopLoss:round(stop),target1:targets[0]??null,target2:targets[1]??null,target3:targets[2]??null,target4:targets[3]??null,targetLabels:labels,targetRoles,riskReward:round(plan.rr,2),riskFramework:month2Risk,ict:{month2Risk,setupType,trendContinuation:null,retest:Boolean(m1MssRetest?.confirmed),mode:'ICT_LIQUIDITY_HUNT',phase,dir4,dir1,dir15,dir5,levels,session,location,equilibrium:round(equilibrium),dealingRangeHigh:round(rangeHigh),dealingRangeLow:round(rangeLow),rangeContext,month4Bias,liquidityFramework:{model:'LIQUIDITY_HUNT',mssDefinition:'CLOSED_M1_BREAK_OF_OPPOSING_SWING_AFTER_EXTERNAL_SWEEP',chochRole:'WATCH_ONLY_WITHOUT_DISPLACEMENT',externalTriggerOnly:true,externalDefinition:'RANGE_HIGH_LOW_AND_NAMED_HTF_SESSION_POOLS',executionGate:'M15_EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT',internalRole:'FVG_OB_IFVG_BOS_AND_TIMEFRAME_ALIGNMENT_ARE_CONFLUENCE_ONLY',internalCannotStartSetup:true},rejectionBlock,contextAligned,biasAligned,setupAligned,setupReady,executionReady,coreIctEntryReady,executionStage:'ENTRY_READY',sweepAgeMinutes,sweepExpiresAt,externalSweepTtlMinutes:Math.round(EXTERNAL_SWEEP_TTL_MS/60_000),setupVotes,contextSequence,hasSweep,hasShift,hasDisplacement,hasCisd,hasIfvg,hasIfvgRetest,ltfReaction,htfLiquiditySweep,cisd,cisd5,cisd1,inverseFvg:inverseFvg?{...inverseFvg,low:round(inverseFvg.low),high:round(inverseFvg.high),mid:round(inverseFvg.mid)}:null,inverseFvg5,inverseFvg1,hasBos,triggerConfirmed,legSweep,sequence1,sequence5,m5MssEvent,m5MssRetest,firstShift,firstMssEvent,firstDisplacementEvent,firstTriggerEvent,sequenceShiftT,sequenceComplete:Boolean(sequenceShiftT),shift1,shift5,shift15,contShift1,contShift5,continuationDisplacementEvent,sweep:sweep??sweep15,sweep15,sweep5,sweep1,displacement:hasDisplacement,mss:hasShift,bos:hasBos,bos15,bos5,bos1,dm15,dm5,dm1,orderBlock,poi,originFvg:fvg?{...fvg,low:round(fvg.low),high:round(fvg.high),mid:round(fvg.mid)}:null,entryMode:'M1_MSS_CHOCH',directContinuation:true,useDirectContinuation:true,entryZoneAgeMinutes:fvg?round(zoneAgeMs/60000,1):null,minimumTargetMove:plan.minimumTargetMove,mainLiquidity:plan.mainLiquidity,primaryLiquidity:plan.primaryLiquidity,secondaryLiquidity:plan.secondaryLiquidity,drawOnLiquidity,pathConsumed:round(pathConsumed,2),proposedStopDistance:round(risk),maxStopDistanceUsd:round(maxStopDistanceUsd),stopDistanceAdvisory,atr1:round(atr1),atr5:round(atr5),atr15:round(atr15),stopBuffer:round(buffer),offSession},reason:'ICT CORE | '+phase+' | '+contextSequence+' | '+side+' via M1 MSS/CHoCH; FVG optional | CONFLUENCE ONLY: FVG '+Boolean(fvg)+' • OB '+Boolean(orderBlock)+' • iFVG '+Boolean(hasIfvg)+' • BOS '+Boolean(hasBos)+' • HTF alignment '+Boolean(structureAligned)+' | secondary '+String(plan.secondaryLiquidity?.label||labels[0]||'N/A')+' '+round(plan.secondaryLiquidity?.price??targets[0])+' | primary '+String(plan.primaryLiquidity?.label||drawOnLiquidity)+' '+round(plan.primaryLiquidity?.price??targets[0])};
 }

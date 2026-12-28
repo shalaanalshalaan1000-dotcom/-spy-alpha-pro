@@ -299,7 +299,7 @@ function tradeManagerAgent(source = {}, setup, now = Date.now()) {
   const m1OpposesTrade = Boolean(m1Side && m1Side !== side);
   const structureValid = Boolean(
     signalId && ['BUY','SELL'].includes(side) &&
-    liquidityConfirmed && mssConfirmed && displacementConfirmed && retestConfirmed
+    liquidityConfirmed && mssConfirmed && displacementConfirmed
   );
   const structureInvalidated = Boolean(
     signalId && ['BUY','SELL'].includes(side) &&
@@ -321,7 +321,7 @@ function tradeManagerAgent(source = {}, setup, now = Date.now()) {
     candidateReason = `Opposite ${liveModelSide} model is confirmed and M1 structure also flipped ${m1Side}; exit the current ${side} trade.`;
   } else if (sameSideConfirmed && structureValid) {
     candidateAction = 'CONTINUE';
-    candidateReason = `ICT external-sweep/MSS/displacement/retest sequence remains valid on M1; ${liveModelSide} model alignment is advisory confirmation only.`;
+    candidateReason = `ICT M15 external-sweep/M1 MSS/displacement sequence remains valid on M1; ${liveModelSide} model alignment is advisory confirmation only.`;
   } else if (oppositeConfirmed) {
     candidateReason = `Opposite ${liveModelSide} model is advisory only because M1 structure has not confirmed invalidation.`;
   } else if (sameSideConfirmed) {
@@ -411,7 +411,7 @@ function sessionAgent(source = {}) {
     timeframe: 'M15/M30 external-liquidity context; M1 execution',
     data: session,
     detectedFromSetup: inferCondition(source, ['london', 'new york', 'tokyo', 'session', 'liquidity', 'sweep']),
-    rule: 'Session high/low breaks are alerts; entries require external sweep -> closed M1 MSS/CHoCH + displacement -> M1 retest/hold.'
+    rule: 'Session high/low breaks are alerts; entries require M15 external sweep -> closed M1 MSS/CHoCH + displacement.'
   };
 }
 
@@ -491,7 +491,7 @@ function liquidityDecisionAgent(source = {}, setup = {}, now = Date.now()) {
   const m1Structure = Boolean(ict?.firstMssEvent || ict?.sequence1?.firstMss || ict?.m1MssEvent?.confirmed || ict?.hasShift || ict?.mss);
   const m1Displacement = Boolean(ict?.firstDisplacementEvent || ict?.sequence1?.firstDisplacement || ict?.hasDisplacement || ict?.displacement);
   const m1Retest = Boolean(ict?.m1MssRetest?.confirmed);
-  const m1Confirmed = Boolean(m1Structure && m1Displacement && m1Retest);
+  const m1Confirmed = Boolean(m1Structure && m1Displacement);
   return {
     name:'LIQUIDITY_DECISION_AGENT',
     mode:'HTF_EXTERNAL_POOL_DECISION_ONLY',
@@ -507,7 +507,7 @@ function liquidityDecisionAgent(source = {}, setup = {}, now = Date.now()) {
     recommendation:drawSide==='BSL'?'DRAW_TO_BUYSIDE_LIQUIDITY':drawSide==='SSL'?'DRAW_TO_SELLSIDE_LIQUIDITY':'WAIT_FOR_DIRECTION',
     canCreateSignal:false,canExecute:false,canOverrideIctGate:false,
     updatedAt:new Date(now).toISOString(),
-    rule:'W1/D1 and named session levels may be external targets; raw H4/H1/M15 swings are context only unless separately validated. M15 directs context; M1 MSS/displacement/retest is the execution gate.'
+    rule:'W1/D1 and named session levels may be external targets; raw H4/H1/M15 swings are context only unless separately validated. M15 is the external sweep source; closed M1 MSS/displacement is the execution gate. FVG/iFVG are contextual.'
   };
 }
 

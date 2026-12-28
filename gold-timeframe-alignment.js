@@ -20,7 +20,7 @@ export function classifyGoldTimeframeAlignment(source = {}) {
     classification, side, h4Side: h4 || 'UNKNOWN', h1Side: h1 || 'UNKNOWN',
     h1Aligned: !side || !h1 || h1 === 'NEUTRAL' ? null : side === h1,
     advisoryOnly: true, entryGate: false,
-    methodology: 'M15/M30 EXTERNAL SWEEP / M5 STRUCTURAL DIRECTION / M1 ENTRY / H1 HTF ADVISORY'
+    methodology: 'M15 EXTERNAL SWEEP / M1 MSS DISPLACEMENT / M5 M30 ADVISORY / H1 HTF ADVISORY'
   };
 }
 

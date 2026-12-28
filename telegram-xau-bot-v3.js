@@ -34,7 +34,7 @@ for (const [from, to] of replacements) {
 source=source.replace("const SESSION_LEVEL_ALERTS_ENABLED=String(process.env.TELEGRAM_SESSION_LEVEL_ALERTS_ENABLED||'true').toLowerCase()!=='false';","const SESSION_LEVEL_ALERTS_ENABLED=false;");
 source=source.replace('sizing=lotSizingLines(entry,sl)','sizing=[]');
 source=source.replace("const htfLine='🧭 HTF:", "const htfLine='🧭 HTF:"); // older message replacement uses same authoritative data
-source=source.replaceAll('M5 MSS/displacement → retest/hold','closed M1 MSS/displacement → later M1 retest/hold');
+source=source.replaceAll('M5 MSS/displacement → retest/hold','M15 external sweep → closed M1 MSS/displacement; FVG/iFVG optional');
 source=source.replace("await maybeSendSessionOpenAlert(now);","if(!tradeLock.active && !isConfirmedActive(s))await maybeSendSessionOpenAlert(now);");
 source=source.replace("function terminalMessage(t){","function terminalMessage(t){if(t?.outcome==='OPPOSITE_ICT_M1')return '⛔ XAUUSD — confirmed opposite ICT M1 sequence; current site signal closed. Exit: '+n(t.exitPrice);");
 source=source.replaceAll("await sendTradeManagement(s);","/* Independent model management notices suppressed; only server-owned TP/SL lifecycle is sent. */");
@@ -42,7 +42,7 @@ source=source.replace("TP/SL + STOP/CONTINUE management alerts=on","authoritativ
 
 source=source.replace("||liveReward/liveRisk<MIN_LIVE_RR","");
 source=source.replaceAll("min-live-RR=","mirror-only score metadata=");
-source=source.replaceAll("5m-close=engine-confirmed","M1 close/hold=engine-confirmed");
+source=source.replaceAll("5m-close=engine-confirmed","M1 MSS/displacement=engine-confirmed");
 // Commands are handled by the HTTPS webhook on the public site. Long polling via getUpdates
 // causes 409 conflicts during Render zero-downtime deploy overlap, so it is disabled here.
 const commandLoop="  (async function commands(){await botCommandLoop();})();";

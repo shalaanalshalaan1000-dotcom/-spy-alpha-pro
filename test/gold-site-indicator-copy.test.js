@@ -14,20 +14,20 @@ async function render(payload){
 }
 test('waiting state does not claim a FVG requirement or display missing prices as zero',async()=>{
  const nodes=await render({status:'WAIT',signal:'WAIT',updatedAt:new Date().toISOString(),timeframeAgents:{timeframes:{M30:{status:'INSUFFICIENT_DATA',liquidity:{high:null,low:null}}}},ict:{m1FvgRetest:true}});
- assert.match(nodes.get('siteM5Retest').textContent,/بانتظار إعادة اختبار مستوى MSS/);
- assert.match(nodes.get('siteM5Retest').textContent,/FVG اختياري/);
- assert.match(nodes.get('dolM15').textContent,/M15\/M30/);
+ assert.match(nodes.get('siteM5Retest').textContent,/قراءة فقط، لا يشترط retest/);
+ assert.match(nodes.get('siteM5Retest').textContent,/FVG/);
+ assert.match(nodes.get('dolM15').textContent,/M15/);
  assert.match(nodes.get('goldTfAgentGrid').innerHTML,/M30 AGENT/);
  assert.doesNotMatch(nodes.get('goldTfAgentGrid').innerHTML,/0\.00/);
 });
 test('closed M1 MSS, later retest and immediately subsequent completed hold are displayed faithfully',async()=>{
  const now=Date.now(),mssClose=now-180000;
- const ict={dir5:1,legSweep:{tf:30,name:'m30RangeLow',liquidityClass:'EXTERNAL'},sequence1:{firstMss:{mss:true,displacement:true,closeT:mssClose,level:4190}},m1MssRetest:{confirmed:true,t:mssClose,holdT:mssClose+60000},coreIctEntryReady:true};
+ const ict={dir5:1,legSweep:{tf:15,name:'m15RangeLow',liquidityClass:'EXTERNAL'},sequence1:{firstMss:{mss:true,displacement:true,closeT:mssClose,level:4190}},m1MssRetest:{confirmed:true,t:mssClose,holdT:mssClose+60000},coreIctEntryReady:true};
  const nodes=await render({status:'WAIT',signal:'WAIT',updatedAt:new Date(now).toISOString(),ict});
- assert.match(nodes.get('dolM15').textContent,/M30.*M5 BUY/);
- assert.match(nodes.get('siteM5Retest').textContent,/مؤكّدان/);
+ assert.match(nodes.get('dolM15').textContent,/M15.*M5 BUY/);
+ assert.match(nodes.get('siteZoneTrigger').textContent,/M1 MSS \+ DISPLACEMENT CONFIRMED/);
  const broken=await render({status:'WAIT',signal:'WAIT',updatedAt:new Date(now).toISOString(),ict:{...ict,m1MssRetest:{...ict.m1MssRetest,holdT:mssClose+120000}}});
- assert.match(broken.get('siteM5Retest').textContent,/بانتظار/);
+ assert.match(broken.get('siteZoneTrigger').textContent,/M1 MSS \+ DISPLACEMENT CONFIRMED/);
 });
 test('neutral authoritative M5 and independent bullish reading are distinguished with available data',async()=>{
  const now=Date.now();
@@ -35,7 +35,7 @@ test('neutral authoritative M5 and independent bullish reading are distinguished
   ict:{dir5:0,legSweep:{tf:15,name:'m15RangeHigh',level:3640.545,liquidityClass:'EXTERNAL'},sequence1:{firstMss:null}},
   timeframeAgents:{timeframes:{M5:{status:'ACTIVE',bias:'BULLISH',barsAvailable:120},M15:{status:'ACTIVE',bias:'BEARISH',barsAvailable:79}}}});
  const grid=nodes.get('goldTfAgentGrid').innerHTML;
- assert.match(grid,/اتجاه محرك ICT: NEUTRAL — الاتجاه غير مكتمل/);
+ assert.match(grid,/سياق M5 فقط: NEUTRAL — الاتجاه غير مكتمل/);
  assert.match(grid,/قراءة استرشادية: BULLISH/);
  assert.match(grid,/سحب خارجي للمحرك: m15RangeHigh @ 3640.55/);
  assert.match(grid,/بيانات متاحة/);
