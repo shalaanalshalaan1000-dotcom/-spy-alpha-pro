@@ -29,13 +29,17 @@ const keep = (t, status) => {
 export function createPerformanceJournal({
   filename = process.env.GOLD_TRADE_JOURNAL_PATH || '/tmp/gold-alpha-performance-journal-v2.json'
 } = {}) {
-  const rows=new Map();
+  const rows=new Map(),rejections=new Map();
+  const MAX_REJECTIONS=200;
+  const rejectionKey=x=>x.setupId+'|'+x.reason;
+  const validRejection=x=>x&&typeof x.setupId==='string'&&x.setupId.length<=160&&['BUY','SELL'].includes(x.side)&&typeof x.reason==='string'&&x.reason.length<=160&&Number.isFinite(x.observedAtMs)&&Number.isFinite(x.mssAtMs)&&x.mssAtMs>=epochMs;
   let persistenceError=null, readonly=false, lastSavedAt=null;
   function load(){
     try{
       const data=JSON.parse(fs.readFileSync(filename,'utf8'));
       if(data?.version!==version||!Array.isArray(data.rows))throw new Error('unrecognized journal format');
       for(const row of data.rows)if(validRow(row))rows.set(row.signalId,row);
+      for(const row of Array.isArray(data.rejections)?data.rejections.slice(-MAX_REJECTIONS):[])if(validRejection(row))rejections.set(rejectionKey(row),row);
       lastSavedAt=data.savedAt||null;
     }catch(e){if(e.code!=='ENOENT'){persistenceError='Cannot read existing journal; preserved without overwriting';readonly=true;}}
   }
@@ -45,7 +49,7 @@ export function createPerformanceJournal({
     try{
       fs.mkdirSync(path.dirname(filename),{recursive:true});
       const savedAt=new Date().toISOString();
-      fs.writeFileSync(tmp,JSON.stringify({version,savedAt,rows:[...rows.values()]}),{encoding:'utf8',mode:0o600});
+      fs.writeFileSync(tmp,JSON.stringify({version,savedAt,rows:[...rows.values()],rejections:[...rejections.values()]}),{encoding:'utf8',mode:0o600});
       fs.renameSync(tmp,filename);lastSavedAt=savedAt;persistenceError=null;return true;
     }catch(e){persistenceError='Journal write failed';try{fs.unlinkSync(tmp)}catch{}return false;}
   }
@@ -63,6 +67,26 @@ export function createPerformanceJournal({
     for(const row of Array.isArray(incoming)?incoming:[])record(row,{persist:false});
     if(rows.size)save();
   }
+  // Diagnostic-only: never put rejected setups in the performance/trade totals.
+  function recordRejection(event,{persist=true}={}){
+    if(!validRejection(event)||[...rows.values()].some(row=>row.setupId===event.setupId))return false;
+    const key=rejectionKey(event);
+    if(rejections.has(key))return false; // one event per setup/reason, not per poll
+    const row={setupId:event.setupId,side:event.side,reason:event.reason,
+      observedAtMs:event.observedAtMs,mssAtMs:event.mssAtMs,
+      sweepAtMs:finite(event.sweepAtMs),sweptLevel:finite(event.sweptLevel),
+      entryReference:finite(event.entryReference),observedPrice:finite(event.observedPrice),
+      target1:finite(event.target1),targetLabel:typeof event.targetLabel==='string'?event.targetLabel.slice(0,80):null,
+      detail:typeof event.detail==='string'?event.detail.slice(0,300):null};
+    rejections.set(key,row);
+    while(rejections.size>MAX_REJECTIONS)rejections.delete(rejections.keys().next().value);
+    if(persist)save();
+    return true;
+  }
+  function importRejections(incoming=[]){
+    for(const row of Array.isArray(incoming)?incoming:[])recordRejection(row,{persist:false});
+    if(rejections.size)save();
+  }
   function snapshot(active=null){
     const current=[],archived=[];
     for(const raw of rows.values()){
@@ -76,7 +100,7 @@ export function createPerformanceJournal({
     const winR=verified.reduce((sum,t)=>sum+Math.max(t.calculatedR,0),0);
     const lossR=verified.reduce((sum,t)=>sum+Math.max(-t.calculatedR,0),0);
     return {epoch:JOURNAL_EPOCH,timezone:'Asia/Riyadh',source:'SITE_SIGNALS_ONLY',version,archiveCount:archived.length,
-      trades:current,active:current.find(t=>t.status==='ACTIVE')||null,unresolved:current.filter(t=>t.status==='UNRESOLVED').length,
+      trades:current,rejections:[...rejections.values()].sort((a,b)=>b.observedAtMs-a.observedAtMs),rejectionCount:rejections.size,active:current.find(t=>t.status==='ACTIVE')||null,unresolved:current.filter(t=>t.status==='UNRESOLVED').length,
       closed:summary.total,wins:summary.wins,losses:summary.losses,breakeven:summary.breakeven,
       protectedExits:current.filter(t=>t.status==='CLOSED'&&t.outcome==='MANAGED_STOP').length,
       winRate:summary.total?summary.winRate:null,netR:summary.netR,avgR:summary.avgR,
@@ -85,5 +109,5 @@ export function createPerformanceJournal({
       persistence:{mode:process.env.GOLD_TRADE_JOURNAL_PATH?'CONFIGURED_PATH':'EPHEMERAL_LOCAL',lastSavedAt,error:persistenceError}};
   }
   load();
-  return {record,importRows,snapshot,hasSetup:id=>[...rows.values()].some(row=>row.setupId===id)};
+  return {record,importRows,recordRejection,importRejections,snapshot,hasSetup:id=>[...rows.values()].some(row=>row.setupId===id)};
 }

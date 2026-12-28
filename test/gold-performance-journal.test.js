@@ -22,3 +22,19 @@ test('only canonical Render service can write signals; unknown Render deployment
  assert.equal(goldRuntimeRole({RENDER:'true'}),'READ_ONLY');
  assert.equal(goldRuntimeRole({}),'PRIMARY');
 });
+
+test('rejected direct MSS is persisted, deduplicated and never counted as a trade',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'xau-rejection-test-'));try{
+  const filename=path.join(dir,'journal.json'),j=createPerformanceJournal({filename});
+  const event={setupId:'SELL|'+epoch,side:'SELL',reason:'M1_ENTRY_WINDOW_EXPIRED',observedAtMs:epoch+180000,mssAtMs:epoch,entryReference:3633.235,observedPrice:3596.88};
+  assert.equal(j.recordRejection(event),true);
+  assert.equal(j.recordRejection({...event,observedAtMs:epoch+240000}),false);
+  assert.equal(j.recordRejection({...event,reason:'NO_CHASE'}),true);
+  const restored=createPerformanceJournal({filename});const snapshot=restored.snapshot();
+  assert.equal(snapshot.rejectionCount,2);assert.equal(snapshot.trades.length,0);assert.equal(snapshot.closed,0);
+  assert.equal(snapshot.rejections[0].reason,'M1_ENTRY_WINDOW_EXPIRED');assert.equal(snapshot.rejections[0].entryReference,3633.235);
+  restored.record({signalId:'XAU-confirmed',setupId:event.setupId,side:'SELL',issuedAtMs:epoch,status:'ACTIVE'});
+  assert.equal(restored.recordRejection({...event,reason:'POST_SIGNAL'}),false);
+  assert.equal(restored.snapshot().rejectionCount,2);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

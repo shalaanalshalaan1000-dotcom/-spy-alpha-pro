@@ -538,5 +538,32 @@ source=source.replaceAll(' -> M1_RETEST_HOLD','');
 source=source.replaceAll("m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'","m1IctExecutionGate:'M15_EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'");
 source=source.replaceAll(' → retest/hold; FVG/OB optional','; FVG/iFVG/OB optional');
 source=source.replaceAll('site-signal-noai-v76-pure-gold-m15-m30-m5-m1','site-signal-noai-v78-m1-reference-fvg-advisory');
+// Direct MSS entry-window diagnostics. Store missed setups separately from actual signals.
+{
+ const createCall="if(!state.signal&&state.lastTerminal?.closedAtMs!==now)maybeCreate(model,q,now);";
+ if(!source.includes(createCall))throw new Error('entry diagnostic anchor missing');
+ source=source.replace(createCall,"if(!state.signal&&state.lastTerminal?.closedAtMs!==now){maybeCreate(model,q,now);if(!state.signal)recordRejectedIctSetup(model,q,now);}");
+ const diagnosticAnchor="async function evaluate(){";
+ if(!source.includes(diagnosticAnchor))throw new Error('entry journal helper anchor missing');
+ source=source.replace(diagnosticAnchor,`function recordRejectedIctSetup(model,q,now){
+ const ict=model?.ict||{},mss=ict.sequence1?.firstMss,sweep=ict.legSweep||ict.sweep;
+ if(!mss?.mss||!mss?.displacement||sweep?.tf!==15||sweep?.liquidityClass!=='EXTERNAL'||!['BUY','SELL'].includes(mss.side)||!Number.isFinite(mss.closeT)||mss.closeT<Date.parse(JOURNAL_EPOCH))return;
+ const id=model.setupId||[mss.side,mss.closeT].join('|');
+ const guard=state.lastEntryGuard?.atMs===now?state.lastEntryGuard:null;
+ const reason=guard?.reason||(ict.entryWindow?.state==='EXPIRED'?'M1_ENTRY_WINDOW_EXPIRED':/NO CHASE/i.test(model.reason||'')?'NO_CHASE':model.status==='CANDIDATE'?'CANDIDATE_NOT_ISSUED':model.reason?.includes('ICT TARGET WAIT')?'NO_EXTERNAL_TARGET':null);
+ if(!reason)return;
+ const event={setupId:id,side:mss.side,reason,observedAtMs:now,mssAtMs:mss.closeT,sweepAtMs:sweep.closeT??sweep.t,sweptLevel:sweep.level,entryReference:ict.executionReference?.price??ict.entryWindow?.referencePrice??model.entry,observedPrice:q.price,target1:model.target1??ict.pathTarget?.price,targetLabel:model.targetLabels?.[0]??ict.pathTarget?.label,detail:model.reason||null};
+ if(performanceJournal.recordRejection(event))console.info('[ict-entry-rejected]',JSON.stringify(event));
+ }
+ `+diagnosticAnchor);
+ const silentInvalid="if(state.signal||!freshQuote(q,now)||m.status!=='CANDIDATE'||!validLevels(m))return;";
+ if(!source.includes(silentInvalid))throw new Error('invalid-level diagnostic anchor missing');
+ source=source.replace(silentInvalid,"if(state.signal||!freshQuote(q,now)||m.status!=='CANDIDATE')return;if(!validLevels(m)){state.lastEntryGuard={atMs:now,reason:'INVALID_ENTRY_LEVELS'};return;}");
+ const silentHit="if(stopped(side,exit,sl)||reached(side,exit,tp1))return;";
+ if(!source.includes(silentHit))throw new Error('consumed-level diagnostic anchor missing');
+ source=source.replace(silentHit,"if(stopped(side,exit,sl)||reached(side,exit,tp1)){state.lastEntryGuard={atMs:now,reason:'STOP_OR_TP1_ALREADY_REACHED'};return;}");
+ source=source.replace("performanceJournal.importRows(old.trades);","performanceJournal.importRows(old.trades);performanceJournal.importRejections(old.rejections);");
+ source=source.replaceAll("site-signal-noai-v78-m1-reference-fvg-advisory","site-signal-noai-v79-direct-mss-expiry-audit");
+}
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);

@@ -42,3 +42,10 @@ test('neutral authoritative M5 and independent bullish reading are distinguished
  assert.match(nodes.get('dolM15').textContent,/M5 NEUTRAL/);
  assert.equal(nodes.get('siteSignalWord').textContent,'WAIT');
 });
+
+test('expired direct MSS is visibly not presented as an entry-ready setup',async()=>{
+ const nodes=await render({status:'WAIT',updatedAt:new Date().toISOString(),ict:{coreIctEntryReady:false,entryWindow:{state:'EXPIRED'},legSweep:{tf:15,liquidityClass:'EXTERNAL',name:'m15RangeHigh'},sequence1:{firstMss:{mss:true,displacement:true,level:3636.38}}}});
+ assert.match(nodes.get('siteZoneTrigger').textContent,/EXPIRED/);
+ assert.match(nodes.get('dolSequenceGate').textContent,/EXPIRED/);
+ assert.match(nodes.get('dolM5').textContent,/EXPIRED/);
+});
