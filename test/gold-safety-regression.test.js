@@ -250,7 +250,7 @@ test('confirmed XAU lifecycle has one authoritative state across engine agents s
  assert.match(agentSource,/ict\?\.sequence1\?\.firstMss/);
  assert.match(agentSource,/ict\?\.m1MssRetest\?\.confirmed/);
  assert.match(siteSource,/CONFIRMED '\+activeSide\+' • ENTRY ACTIVE/);
- assert.match(siteSource,/m1MssRetest/);
+ assert.match(siteSource,/entryWindow\?\.state==='EXPIRED'/);
  assert.match(siteSource,/CONFIRMED • MANUAL\/TELEGRAM/);
  assert.match(telegramSource,/mirrorWindowOpen\(s,now\)/);
  assert.doesNotMatch(telegramSource,/eligibleNewTrade=!tradeLock\.active&&startedThisRun\(s\)/);
@@ -296,13 +296,12 @@ test('stale external sweep is invalidated by closed M1 price action beyond the s
  assert.match(ictSource,/sweepStillValid\(m1,side,x,atr1\)/);
 });
 
-test('fresh external sweep with M1 MSS outranks older setup while M1 retest is pending',()=>{
+test('fresh direct MSS is prioritized and expired setup is context only',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
- assert.match(ictSource,/const firstMss=seq1\?\.firstMss\?\?null/);
- assert.match(ictSource,/complete&&now-firstMss\.closeT<=120000\?2000:complete\?1000:0/);
- assert.match(ictSource,/const armedReversalWinner=\[buy5Preview,sell5Preview\]/);
- assert.match(ictSource,/\.filter\(x=>x\.freshSweep&&x\.seq1\?\.firstMss\)/);
- assert.match(ictSource,/reversalWinner\?\?armedReversalWinner\?\?\(trendWinner/);
+ assert.match(ictSource,/DIRECT_MSS_ENTRY_WINDOW_MS=120000/);
+ assert.match(ictSource,/const rank=\{FRESH:2,WAITING:1,EXPIRED:0\}/);
+ assert.match(ictSource,/entryWindow\.state==='FRESH'/);
+ assert.match(ictSource,/reversalWinner\?\?armedReversalWinner\?\?expiredReversalWinner/);
 });
 
 

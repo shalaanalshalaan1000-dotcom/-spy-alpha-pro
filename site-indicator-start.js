@@ -202,10 +202,9 @@ function injectIndicator(html) {
    const sweepConfirmed=externalSweep?.tf===15&&externalSweep?.liquidityClass==='EXTERNAL';
    const m5Direction=execIct.dir5===1?'BUY':execIct.dir5===-1?'SELL':execIct.dir5===0?'NEUTRAL — الاتجاه غير مكتمل':'بيانات الاتجاه غير متاحة';
    const m1Mss=execIct.sequence1?.firstMss||null,m1MssConfirmed=m1Mss?.mss===true&&m1Mss?.displacement===true;
-   const m1Retest=execIct.m1MssRetest||{},hasRetestTimes=m1Retest.t!=null&&m1Retest.holdT!=null&&m1Mss?.closeT!=null;
-   const m1RetestHoldConfirmed=Boolean(m1MssConfirmed&&m1Retest.confirmed===true&&hasRetestTimes&&m1Retest.t>=m1Mss.closeT&&m1Retest.holdT===m1Retest.t+60000&&m1Retest.holdT+60000<=Date.parse(s.updatedAt));
+   const entryExpired=execIct.entryWindow?.state==='EXPIRED';
    document.getElementById('dolM15').textContent=(sweepConfirmed?('M'+externalSweep.tf+' • '+externalSweep.name+' ✓'):'بانتظار سحب خارجي M15')+' • M5 '+m5Direction+' (context)';
-   document.getElementById('dolM5').textContent=(m1MssConfirmed?'M1 MSS/Displacement ✓':'M1 MSS/Displacement —')+' • '+'FVG/iFVG optional';
+   document.getElementById('dolM5').textContent=(entryExpired?'M1 MSS/Displacement • EXPIRED':m1MssConfirmed?'M1 MSS/Displacement ✓':'M1 MSS/Displacement —')+' • '+'FVG/iFVG optional';
    document.getElementById('dolTargets').textContent=(dol.targetPreview||[]).length?dol.targetPreview.map(x=>x.target+' '+x.label+' '+Number(x.price).toFixed(2)).join(' • '):'لا توجد أهداف خارجية مؤكدة في الاتجاه المحدد';
    document.getElementById('dolStatus').textContent=(dol.drawSide||'WAIT')+' • '+(dol.dataStatus||'WAIT')+' • قراءة فقط';
    const lm=dol.liquidityMap||{},ext=lm.external||{},inside=lm.internal||{},seq=lm.sequence||{},sw=lm.sweep||{};
@@ -216,7 +215,7 @@ function injectIndicator(html) {
    document.getElementById('dolSweepState').textContent=(sw.confirmed?'CONFIRMED':'NOT CONFIRMED')+' • '+(sw.side||'لا يوجد سحب مؤكد');
    document.getElementById('dolMssDisplacement').textContent=(seq.mss?'MSS ✓':'MSS —')+' • '+(seq.displacement?'Displacement ✓':'Displacement —');
    document.getElementById('dolRetestState').textContent=(execIct.originFvg||execIct.fvg1?'FVG DETECTED':'FVG —')+' • '+(execIct.inverseFvg?.confirmed||execIct.hasIfvg?'iFVG DETECTED':'iFVG —')+' • OPTIONAL';
-   document.getElementById('dolSequenceGate').textContent=execIct.coreIctEntryReady&&sweepConfirmed&&m1MssConfirmed?'SEQUENCE OBSERVED • EXISTING GATE STILL REQUIRED':'WAIT • SEQUENCE INCOMPLETE';
+   document.getElementById('dolSequenceGate').textContent=entryExpired?'EXPIRED • WAIT NEW SETUP':execIct.coreIctEntryReady&&sweepConfirmed&&m1MssConfirmed?'SEQUENCE OBSERVED • EXISTING GATE STILL REQUIRED':'WAIT • SEQUENCE INCOMPLETE';
    document.getElementById('dolMapQuality').textContent=(inside.rangeKnown?'RANGE KNOWN':'RANGE UNKNOWN')+' • '+(ext.count?'EXTERNAL REFS FOUND':'NO EXTERNAL REFS')+' • advisory only';
    const goldActivity=s.goldLiquidity||{},upcoming=goldActivity.recommendedWindow||{};
    document.getElementById('goldNextLiquidityTime').textContent=upcoming.riyadhTime?(upcoming.session+' • '+upcoming.riyadhTime+' KSA'):'بانتظار بيانات موعد الجلسة';
@@ -238,7 +237,7 @@ function injectIndicator(html) {
    document.getElementById('siteBuyZone').textContent=buy.zoneLow!=null?money(buy.zoneLow)+' – '+money(buy.zoneHigh):'—';
    document.getElementById('siteSellZone').textContent=sell.zoneLow!=null?money(sell.zoneLow)+' – '+money(sell.zoneHigh):'—';
    const inBuy=Boolean(buy.insideZone),inSell=Boolean(sell.insideZone),buyTrig=Boolean(buy?.trigger?.ready),sellTrig=Boolean(sell?.trigger?.ready);
-   document.getElementById('siteZoneTrigger').textContent=activeTrade&&activeSide?('CONFIRMED '+activeSide+' • ENTRY ACTIVE'):m1MssConfirmed&&sweepConfirmed&&execIct.coreIctEntryReady?'M1 MSS + DISPLACEMENT CONFIRMED • ENGINE CHECK':'WAIT • CLOSED M1 STRUCTURE / DISPLACEMENT';
+   document.getElementById('siteZoneTrigger').textContent=activeTrade&&activeSide?('CONFIRMED '+activeSide+' • ENTRY ACTIVE'):entryExpired?'EXPIRED • بانتظار إعداد جديد':m1MssConfirmed&&sweepConfirmed&&execIct.coreIctEntryReady?'M1 MSS + DISPLACEMENT CONFIRMED • ENGINE CHECK':'WAIT • CLOSED M1 STRUCTURE / DISPLACEMENT';
    const cp=s.chartPatterns||{},p=cp.primary||null;
    document.getElementById('siteChartPattern').textContent=p?((p.name||'PATTERN').replaceAll('_',' ')+' • '+(p.side||'NEUTRAL')+' • '+(p.stage||'FORMING')+' • Q'+(p.qualityScore??'—')+'/100 • ليس إشارة دخول'):(cp.status==='INSUFFICIENT_M15_DATA'?'جمع شموع M15 المغلقة':'لا يوجد نموذج مكتمل • M15 قراءة فقط');
    const kc=s.importantCandles?.primary||null;document.getElementById('siteKeyCandle').textContent=kc?(kc.pattern+' • '+kc.side+' • '+Math.round(Number(kc.score)||0)+'/100 • '+(kc.status||'CANDIDATE')):'—';

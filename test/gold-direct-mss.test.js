@@ -16,7 +16,7 @@ test('M30 or internal sweep, stale or intrabar MSS and missing displacement fail
 });
 test('authoritative generated engine retains quote, journal and duplicate controls',()=>{assert.match(generated,/!freshQuote\(q,now\)/);assert.match(generated,/performanceJournal\.hasSetup/);assert.match(generated,/JOURNAL_EPOCH/);assert.match(generated,/coreMssAccepted\?'M1_MSS_DISPLACEMENT'/);});
 
-import {analyzeGoldSignal as analyzeModel} from '../gold-ict-swing-model.js';
+import {analyzeGoldSignal as analyzeModel,rankDirectMssSetups} from '../gold-ict-swing-model.js';
 import {analyzeGoldSignal as analyzeUnified} from '../gold-confluence-model.js';
 const t=Date.parse('2026-12-28T07:00:00Z'),fixtureNow=t+120000;
 function fixture(side,gap){
@@ -63,5 +63,44 @@ test('M1 reference remains fixed across new quotes and both model and generated 
   assert.ok(y.ict.originFvg);assert.ok(Object.hasOwn(y.ict,'inverseFvg'));
   assert.equal(ctx.coreIctMssExecutionAccepted(x,late,fixtureNow),false);
   assert.equal(ctx.coreIctMssExecutionAccepted({...x,entry:x.ict.advisoryPoi.mid},near,fixtureNow),false);
+ }
+});
+
+test('expired MSS cannot remain an entry candidate and does not replay the original trade',()=>{
+ for(const side of ['BUY','SELL']){
+  const rows=fixture(side,true),px=side==='BUY'?103.3:96.7;
+  const fresh=analyzeUnified(rows,px,fixtureNow,fixtureHt);
+  const expired=analyzeUnified(rows,px,t+181000,fixtureHt);
+  assert.equal(fresh.status,'CANDIDATE');
+  assert.equal(expired.status,'WAIT');
+  assert.equal(expired.ict.entryReady,false);
+  assert.equal(expired.ict.coreIctEntryReady,false);
+  assert.equal(expired.ict.entryWindow.state,'EXPIRED');
+  assert.match(expired.reason,/EXPIRED/);
+  assert.equal(expired.ict.entryWindow.mssAtMs,t+60000);
+  assert.equal(expired.ict.entryWindow.referencePrice,fresh.entry);
+ }
+});
+test('fresh displaced MSS outranks pending sweep and pending sweep outranks expired MSS',()=>{
+ const row=(state,t,mssT=t+60000)=>({entryWindowState:state,sweep:{t},firstMss:state==='WAITING'?null:{closeT:mssT}});
+ const old=row('EXPIRED',10),pending=row('WAITING',20),next=row('FRESH',30),newer=row('FRESH',40);
+ assert.equal(rankDirectMssSetups([old,pending]),pending);
+ assert.equal(rankDirectMssSetups([old,pending,next]),next);
+ assert.equal(rankDirectMssSetups([newer,old,pending,next]),newer);
+});
+test('generated engine records confirmed non-issued setups outside the trade path',()=>{
+ assert.match(generated,/recordRejectedIctSetup\(model,q,now\)/);
+ assert.match(generated,/performanceJournal\.recordRejection\(event\)/);
+ assert.match(generated,/M1_ENTRY_WINDOW_EXPIRED/);
+ assert.match(generated,/INVALID_ENTRY_LEVELS/);
+});
+test('first displaced M1 close is immediately eligible without a subsequent closed candle',()=>{
+ for(const side of ['BUY','SELL'])for(const analyze of [analyzeModel,analyzeUnified]){
+  const rows=fixture(side,true).slice(0,-1),price=side==='BUY'?103:97,at=t+60000;
+  const setup=analyze(rows,price,at,fixtureHt);
+  assert.equal(setup.status,'CANDIDATE');assert.equal(setup.candidateAction,side);
+  assert.equal(setup.ict.entryWindow.ageMs,0);assert.equal(setup.ict.entryWindow.state,'FRESH');
+  assert.ok(ctx.coreIctMssExecutionAccepted(setup,price,at));
+  assert.equal(setup.ict.m1MssRetest?.confirmed??false,false);
  }
 });
