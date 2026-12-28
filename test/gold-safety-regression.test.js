@@ -104,7 +104,7 @@ test('gold core entry contract uses external sweep plus M1 MSS retest and keeps 
  assert.match(telegramV2,/درجة إعداد ICT: \$\{confidence\}\/100/);
  assert.match(telegramV3,/درجة إعداد ICT: '\+confidence\+'\/100/);
  assert.doesNotMatch(telegramV3,/الثقة: '\+confidence\+'%/);
- assert.match(ictSource,/executionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_RETEST_HOLD'/);
+ assert.match(ictSource,/executionGate:'M15_EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'/);
  assert.match(ictSource,/coreIctEntryReady/);
  assert.match(ictSource,/M1_MSS_CHOCH_CONFIRMED/);
  assert.match(ictSource,/confidenceIsProbability:false/);
@@ -114,7 +114,7 @@ test('gold core entry contract uses external sweep plus M1 MSS retest and keeps 
  assert.doesNotMatch(ictSource,/waiting for external sweep \+ shift \+ FVG/);
  assert.match(ictSource,/levels\.h4SwingHigh/);
  assert.match(ictSource,/levels\.m15SwingLow/);
- assert.match(confluenceSource,/executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD'/);
+ assert.match(confluenceSource,/executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'/);
  assert.match(confluenceSource,/fvgRequired: false/);
  assert.match(confluenceSource,/obRequired: false/);
 });
@@ -198,7 +198,7 @@ test('confirmed core M1 MSS retest can activate without an Origin FVG retouch',(
  assert.match(enginePatch,/entryConfirmation:coreRetestAccepted\?'M1_MSS_RETEST_HOLD'/);
  assert.doesNotMatch(uiSource,/Origin FVG محددة؛ ننتظر رجوع السعر إلى منطقة الدخول/);
  assert.match(uiSource,/FVG\/OB\/iFVG دعم فقط/);
- assert.match(uiSource,/External Sweep → M1 MSS\/CHoCH → Retest\/Hold \| FVG\/iFVG\/OB = Confluence/);
+ assert.match(uiSource,/External Sweep → M1 MSS\/CHoCH \+ displacement \| FVG\/iFVG\/OB = Confluence/);
 });
 
 
@@ -208,14 +208,14 @@ test('external ICT sweep remains armed through the same trading session instead 
  const uiSource=fs.readFileSync(new URL('../gold-site-ui-start.js',import.meta.url),'utf8');
  assert.match(ictSource,/GOLD_EXTERNAL_SWEEP_TTL_MS\|\|12\*60\*60_000/);
  assert.match(ictSource,/externalRangeSweeps\(m15,side,15,now,m15Lookback\)/);
- assert.match(ictSource,/externalRangeSweeps\(m30,side,30,now,m30Lookback\)/);
+ assert.doesNotMatch(ictSource,/externalRangeSweeps\(m30,side,30,now,m30Lookback\)/);
  assert.match(ictSource,/now-x\.t<=EXTERNAL_SWEEP_TTL_MS/);
  assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> WAIT_CLOSED_M1_MSS_CHOCH/);
- assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M1_RETEST_HOLD/);
+ assert.match(ictSource,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> WAIT_M5_DIRECTION/);
  assert.match(ictSource,/sweep retained; waiting for closed M1 MSS\/CHoCH/);
- assert.match(ictSource,/M1 MSS\/CHoCH and displacement confirmed; waiting for M1 retest\/hold/);
+ assert.match(ictSource,/M1 MSS\/CHoCH \+ displacement confirmed; entry can be evaluated/);
  assert.match(uiSource,/تم حفظ '\+sweepLabel\+' sweep — ننتظر closed M1 MSS\/CHoCH/);
- assert.match(uiSource,/M1 MSS\/CHoCH مؤكد — ننتظر M1 Retest\/Hold/);
+ assert.match(uiSource,/M1 MSS\/CHoCH مؤكد — FVG\/iFVG اختياري/);
 });
 
 
@@ -299,7 +299,7 @@ test('stale external sweep is invalidated by closed M1 price action beyond the s
 test('fresh external sweep with M1 MSS outranks older setup while M1 retest is pending',()=>{
  const ictSource=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
  assert.match(ictSource,/const firstMss=seq1\?\.firstMss\?\?null/);
- assert.match(ictSource,/complete&&now-\(retest\.holdT\+60000\)<=120000\?2000:complete\?1000:0/);
+ assert.match(ictSource,/complete&&now-firstMss\.closeT<=120000\?2000:complete\?1000:0/);
  assert.match(ictSource,/const armedReversalWinner=\[buy5Preview,sell5Preview\]/);
  assert.match(ictSource,/\.filter\(x=>x\.freshSweep&&x\.seq1\?\.firstMss\)/);
  assert.match(ictSource,/reversalWinner\?\?armedReversalWinner\?\?\(trendWinner/);

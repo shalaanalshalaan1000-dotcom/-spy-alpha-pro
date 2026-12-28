@@ -478,7 +478,8 @@ source=source.replace("const BUILD='site-signal-noai-v69-core-retest-entry';","c
 {
  const a=source.indexOf('function coreIctRetestExecutionAccepted('),b=source.indexOf('function maybeCreate(',a);
  if(a<0||b<0)throw new Error('core ICT authoritative retest anchors missing');
- source=source.slice(0,a)+`function coreIctRetestExecutionAccepted(m,p,now=Date.now()){const ict=m?.ict||{},side=m?.candidateAction,mss=ict?.sequence1?.firstMss,sweep=ict?.legSweep||ict?.sweep,r=ict?.m1MssRetest,sweepT=n(sweep?.t),mssT=n(mss?.closeT),level=n(mss?.level),retestT=n(r?.t),holdT=n(r?.holdT),extreme=n(sweep?.extreme);if(!['BUY','SELL'].includes(side)||![15,30].includes(sweep?.tf)||ict.dir5!==(side==='BUY'?1:-1)||!ict.hasSweep||!ict.coreIctEntryReady||!ict.hasDisplacement||!mss?.mss||!r?.confirmed||r.invalidated||[sweepT,mssT,level,retestT,holdT,p].some(v=>v==null)||mssT<=sweepT||retestT<mssT||holdT!==retestT+60000||holdT+60000>now||now-holdT-60000>120000)return false;if(extreme!=null&&(side==='BUY'?p<=extreme:p>=extreme))return false;const entry=n(m.entry),tp1=n(m.target1),path=entry!=null&&tp1!=null?Math.abs(tp1-entry):0,travel=entry!=null?(side==='BUY'?p-entry:entry-p):0,consumed=path>0?Math.max(0,travel)/path:0;return consumed<.90?{timeframe:'M1',confirmation:'EXTERNAL_SWEEP_M1_MSS_M1_RETEST_HOLD',mssT,sweepT,retestT,holdT,level,ageMs:now-holdT-60000,pathConsumed:round(consumed,3)}:false;}\n`+source.slice(b);
+ source=source.slice(0,a)+`function coreIctRetestExecutionAccepted(m,p,now=Date.now()){const ict=m?.ict||{},side=m?.candidateAction,mss=ict?.sequence1?.firstMss,sweep=ict?.legSweep||ict?.sweep,sweepT=n(sweep?.t),sweepClose=n(sweep?.closeT)??(sweepT==null?null:sweepT+Number(sweep?.tf)*60000),mssT=n(mss?.closeT),level=n(mss?.level),extreme=n(sweep?.extreme);if(!['BUY','SELL'].includes(side)||sweep?.tf!==15||sweep?.liquidityClass!=='EXTERNAL'||!ict.hasSweep||!ict.coreIctEntryReady||!ict.hasDisplacement||!mss?.mss||!mss?.displacement||[sweepT,sweepClose,mssT,level,extreme,p].some(v=>v==null)||mssT<sweepClose+60000||mssT>now||now-mssT>120000)return false;if(side==='BUY'?p<=extreme:p>=extreme)return false;const entry=n(m.entry),tp1=n(m.target1),path=entry!=null&&tp1!=null?Math.abs(tp1-entry):0,travel=entry!=null?(side==='BUY'?p-entry:entry-p):0,consumed=path>0?Math.max(0,travel)/path:0;return consumed<.90?{timeframe:'M1',confirmation:'M15_EXTERNAL_SWEEP_CLOSED_M1_MSS_DISPLACEMENT',mssT,sweepT,level,ageMs:now-mssT,pathConsumed:round(consumed,3)}:false;}\n`+source.slice(b);
+
  // Only the authoritative engine closes the current trade after a completely new opposite sequence.
  const createAnchor="if(!state.signal)maybeCreate(model,q,now);";
  if(!source.includes(createAnchor))throw new Error('opposite ICT exit anchor missing');
@@ -525,8 +526,17 @@ source=source.replace("&&Number(m.confidence)>=MIN_CONFIDENCE","");
 source=source.replace("&&Number(model.confidence)>=MIN_CONFIDENCE","");
 source=source.replace("const side=m.candidateAction,p=entryPx(side,q),lo=n(m.entryLow),hi=n(m.entryHigh);","if(m.setupId&&performanceJournal.hasSetup(m.setupId)){state.lastEntryGuard={atMs:now,reason:'ICT_SETUP_ALREADY_RECORDED'};return;}const side=m.candidateAction,p=entryPx(side,q),lo=n(m.entryLow),hi=n(m.entryHigh);");
 source=source.replace("const lotSizing=goldLotSizing(p,sl);","const lotSizing={stopDistance:Math.abs(p-sl),riskAdvisoryOnly:true,recommendedLot:null};");
-source=source.replace(" → displaced M5 swing MSS → retest/hold; FVG/OB support; confidence", " → M5 structural direction → closed M1 MSS/displacement → retest/hold; FVG/OB optional; heuristic score");
+source=source.replace(" → displaced M5 swing MSS → retest/hold; FVG/OB support; confidence", " → closed M1 MSS/displacement → retest/hold; FVG/OB optional; heuristic score");
 source=source.replace("; lot \${lotSizing.recommendedLot||0}", "");
 source=source.replace("site-signal-noai-v75-mfe-protection-audit","site-signal-noai-v76-pure-gold-m15-m30-m5-m1");
+// Direct closed M1 MSS/displacement is the sole execution trigger after closed M15 external sweep.
+source=source.replaceAll('coreIctRetestExecutionAccepted','coreIctMssExecutionAccepted');
+source=source.replaceAll('coreRetestAcceptance','coreMssAcceptance').replaceAll('coreRetestAccepted','coreMssAccepted');
+source=source.replaceAll('WAITING_M1_RETEST_HOLD','WAITING_CLOSED_M1_MSS_DISPLACEMENT');
+source=source.replaceAll('M1_MSS_RETEST_HOLD','M1_MSS_DISPLACEMENT');
+source=source.replaceAll(' -> M1_RETEST_HOLD','');
+source=source.replaceAll("m1IctExecutionGate:'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'","m1IctExecutionGate:'M15_EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT'");
+source=source.replaceAll(' → retest/hold; FVG/OB optional','; FVG/iFVG/OB optional');
+source=source.replaceAll('site-signal-noai-v76-pure-gold-m15-m30-m5-m1','site-signal-noai-v77-direct-m1-mss');
 fs.writeFileSync(runtimeUrl, source, 'utf8');
 await import(`${runtimeUrl.href}?v=${Date.now()}`);

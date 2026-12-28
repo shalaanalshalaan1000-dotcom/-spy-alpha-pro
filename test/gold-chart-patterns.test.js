@@ -47,10 +47,10 @@ test('pattern catalogue and integration remain advisory; ICT gate remains extern
   const source=fs.readFileSync(new URL('../gold-confluence-model.js',import.meta.url),'utf8');
   assert.match(source,/base\.chartPatterns=analyzeGoldChartPatterns\(\{m15,m5\}\)/);
   assert.match(source,/const ictM1EntryReady = Boolean\(/);
-  assert.match(source,/m1MssRetest\?\.confirmed === true/);
+  assert.doesNotMatch(source,/m1MssRetest\?\.confirmed === true/);
   assert.doesNotMatch(source,/chartPatterns.*executionGate/);
   const core=fs.readFileSync(new URL('../gold-ict-swing-model.js',import.meta.url),'utf8');
-  assert.match(core,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> M1_RETEST_HOLD -> ENTRY/);
+  assert.match(core,/EXTERNAL_LIQUIDITY_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> ENTRY/);
   const ui=fs.readFileSync(new URL('../site-indicator-start.js',import.meta.url),'utf8');
   assert.match(ui,/Chart Patterns — M15 \(قراءة فقط\)/);
   assert.match(ui,/chartPatterns: source\.chartPatterns \|\| null/);

@@ -23,7 +23,7 @@ export function buildGoldDolMap(source={},now=Date.now()){
   const entryWindow=goldEntryWindow(now);
   const m15Direction=ict?.dir15===1?'BUY':ict?.dir15===-1?'SELL':'NEUTRAL';
   const m15Aligned=m15Direction==='NEUTRAL'||side==='WAIT'||m15Direction===side;
-  const drawSide=!m15Aligned?'WAIT':side==='BUY'?'BSL':side==='SELL'?'SSL':'WAIT';
+  const drawSide=side==='BUY'?'BSL':side==='SELL'?'SSL':'WAIT';
   const records=SOURCES.flatMap(([timeframe,label,key,liquiditySide,rank])=>{
     const value=finitePrice(levels[key]);
     if(value==null)return [];
@@ -58,7 +58,7 @@ export function buildGoldDolMap(source={},now=Date.now()){
   const m1Mss=Boolean(ict?.firstMssEvent||ict?.sequence1?.firstMss||ict?.m1MssEvent?.confirmed);
   const m1Displacement=Boolean(ict?.firstDisplacementEvent||ict?.sequence1?.firstDisplacement||ict?.hasDisplacement);
   const m1Retest=Boolean(ict?.m1MssRetest?.confirmed);
-  const setupChecksPassed=Boolean(ict?.coreIctEntryReady&&m1Mss&&m1Displacement&&m1Retest&&ict?.legSweep?.liquidityClass==='EXTERNAL');
+  const setupChecksPassed=Boolean(ict?.coreIctEntryReady&&m1Mss&&m1Displacement&&ict?.legSweep?.tf===15&&ict?.legSweep?.liquidityClass==='EXTERNAL');
   const entryEligible=Boolean(entryWindow.allowed&&setupChecksPassed&&side!=='WAIT');
   return {
     model:'ICT_MULTI_TIMEFRAME_DOL_V1',
@@ -77,11 +77,11 @@ export function buildGoldDolMap(source={},now=Date.now()){
     },
     targetPreview:objectives.slice(0,4).map((x,i)=>({target:'TP'+(i+1),label:x.label,price:x.price,timeframe:x.timeframe,liquiditySide:x.liquiditySide})),
     byTimeframe:Object.fromEntries(['W1','D1','H4','H1','M15'].map(tf=>[tf,records.filter(x=>x.timeframe===tf)])),
-    m15:{timeframe:'M15',direction:m15Direction,role:'CONTEXT_ONLY'},
+    m15:{timeframe:'M15',direction:m15Direction,role:'EXTERNAL_SWEEP_SOURCE'},
     m1:{timeframe:'M1',externalSweep:Boolean(ict?.legSweep?.liquidityClass==='EXTERNAL'),mss:m1Mss,displacement:m1Displacement,retestHold:m1Retest,setupChecksPassed,confirmed:entryEligible,entryEligible,session:entryWindow.session,sessionEntryAllowed:entryWindow.allowed,sessionReason:entryWindow.reason,m15Aligned},
     dataStatus:records.length?'PARTIAL_OR_AVAILABLE':'NO_NAMED_LIQUIDITY_LEVELS',
     entryGate:{allowed:entryEligible,session:entryWindow.session,sessionAllowed:entryWindow.allowed,m15Direction,m15Aligned,setupChecksPassed,reason:!entryWindow.allowed?entryWindow.reason:!setupChecksPassed?'ICT_M1_SEQUENCE_NOT_FULLY_CONFIRMED':'ICT_ENTRY_GATES_PASSED'},
-    note:'Only named previous-day/week and session pools are eligible objectives. H1/H4/M15 swing levels are context unless independently proven external. This map never changes existing trade TP/SL or the external sweep + closed M1 MSS/displacement + M1 retest/hold gate.',
+    note:'Only named previous-day/week and session pools are eligible objectives. H1/H4/M15 swing levels are context unless independently proven external. This map never changes existing trade TP/SL or the M15 external sweep + closed M1 MSS/displacement gate.',
     updatedAt:new Date(now).toISOString()
   };
 }

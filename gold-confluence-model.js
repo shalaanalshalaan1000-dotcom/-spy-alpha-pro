@@ -163,17 +163,16 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
 
   const bars={m1,m5,m15,h1,h4};const topDown=buildTopDownContext(bars,higherTimeframes);base.multiTimeframe=topDown;base.topDownReady=topDown.ready;
   const externalSweep=ict?.ict?.legSweep||ict?.ict?.sweep||null;
-  const externalNames=new Set(['m15rangehigh','m15rangelow','m30rangehigh','m30rangelow']);
+  const externalNames=new Set(['m15rangehigh','m15rangelow','m15rangehigh','m15rangelow']);
   const externalSweepName=String(externalSweep?.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  const externalSweepValid=Boolean(externalSweep&&[15,30].includes(externalSweep.tf)&&externalNames.has(externalSweepName)&&externalSweep.liquidityClass==='EXTERNAL');
+  const externalSweepValid=Boolean(externalSweep&&externalSweep.tf===15&&externalNames.has(externalSweepName)&&externalSweep.liquidityClass==='EXTERNAL');
   const ictSide=['BUY','SELL'].includes(ict?.candidateAction)?ict.candidateAction:null;
-  // Gold entry contract: named external sweep -> closed M1 MSS/CHoCH -> displacement -> later M1 retest -> following hold candle.
+  // Gold entry contract: named external sweep -> closed M1 MSS/CHoCH -> displacement; retest/hold optional context.
   const ictM1EntryReady = Boolean(
     ict?.status === 'CANDIDATE' &&
     externalSweepValid &&
     ['BUY','SELL'].includes(ictSide) &&
     ict?.ict?.coreIctEntryReady === true &&
-    ict?.ict?.m1MssRetest?.confirmed === true &&
     Boolean(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
   );
   if (!ictM1EntryReady) {
@@ -183,9 +182,7 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
         ? 'ICT WAIT — external sweep detected; waiting for closed M1 MSS/CHoCH.'
         : !(ict?.ict?.firstDisplacementEvent || ict?.ict?.sequence1?.firstDisplacement || ict?.ict?.hasDisplacement)
           ? 'ICT WAIT — M1 MSS/CHoCH detected; waiting for M1 displacement.'
-          : ict?.ict?.m1MssRetest?.confirmed !== true
-            ? 'ICT WAIT — M1 displacement confirmed; waiting for a later retest and a following hold candle.'
-            : 'ICT WAIT — complete M1 sequence is present but upstream model did not publish a CANDIDATE; inspect status/sequence flags.';
+          : 'ICT WAIT — complete M1 sequence is present but upstream model did not publish a CANDIDATE; inspect status/sequence flags.';
     return {
       ...base,
       status: 'WAIT',
@@ -194,24 +191,24 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
       side: null,
       confidence: 0,
       signalConfidence: 0,
-      strategy: 'ICT_EXTERNAL_SWEEP_M1_MSS_RETEST',
+      strategy: 'ICT_EXTERNAL_SWEEP_M1_MSS_CHOCH',
       tradeStyle: 'ICT_EXTERNAL_ONLY_M1_EXECUTION',
       confluence: {
         version: 'ICT_EXTERNAL_M1_UNIFIED_V1',
-        executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',
+        executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT',
         externalSweepValid,
         m5ExecutionGate: false,
         fvgRequired: false,
         obRequired: false,
         bosRequired: false,
-        higherTimeframesAdvisoryOnly: true, m5DirectionRequired:true
+        higherTimeframesAdvisoryOnly: true, m5DirectionRequired:false
       },
       multiTimeframe: topDown,
       ict: {
         ...(ict?.ict || {}),
         externalOnly: true,
         executionTimeframe: 'M1',
-        m5Role: 'CLOSED_STRUCTURAL_DIRECTION_REQUIRED',
+        m5Role: 'ADVISORY_ONLY',
         entryReady: false
       },
       reason: waitReason
@@ -227,30 +224,30 @@ export function analyzeGoldSignal(samples,rawPrice,now=Date.now(),higherTimefram
     action: 'WAIT',
     candidateAction: ictSide,
     side: ictSide,
-    strategy: 'ICT_EXTERNAL_SWEEP_M1_MSS_RETEST',
+    strategy: 'ICT_EXTERNAL_SWEEP_M1_MSS_CHOCH',
     tradeStyle: 'ICT_EXTERNAL_ONLY_M1_EXECUTION',
     confidence,
     signalConfidence: confidence,
     confidenceIsProbability: false,
     confluence: {
       version: 'ICT_EXTERNAL_M1_UNIFIED_V1',
-      executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT -> M1_RETEST_HOLD',
+      executionGate: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_DISPLACEMENT',
       externalSweepValid: true,
       m5ExecutionGate: false,
       fvgRequired: false,
       obRequired: false,
       bosRequired: false,
-      higherTimeframesAdvisoryOnly: true, m5DirectionRequired:true
+      higherTimeframesAdvisoryOnly: true, m5DirectionRequired:false
     },
     multiTimeframe: topDown,
     ict: {
       ...ict.ict,
       externalOnly: true,
       executionTimeframe: 'M1',
-      m5Role: 'CLOSED_STRUCTURAL_DIRECTION_REQUIRED',
-      sequence: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT -> M1_RETEST_HOLD',
+      m5Role: 'ADVISORY_ONLY',
+      sequence: 'EXTERNAL_SWEEP -> CLOSED_M1_MSS_CHOCH -> M1_DISPLACEMENT',
       entryReady: true
     },
-    reason: `UNIFIED ICT ${ictSide} — confirmed external ${String(externalSweep.name).toUpperCase()} sweep, closed M1 MSS/CHoCH, displacement and M1 retest/hold. M5 direction aligned; FVG/OB/BOS/H1 alignment are context only.`
+    reason: `UNIFIED ICT ${ictSide} — confirmed external ${String(externalSweep.name).toUpperCase()} sweep, closed M1 MSS/CHoCH, displacement. M5/M30/FVG/iFVG/OB/BOS/H1 are context only.`
   };
 }
