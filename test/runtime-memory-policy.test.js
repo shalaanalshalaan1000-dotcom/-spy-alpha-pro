@@ -46,3 +46,21 @@ test('hot path formatters preserve original locale, timezone, midnight and DST o
   assert.equal(source.split(expression).length-1,1,file+' creates exactly one formatter');
  }
 });
+
+
+test('generated engine preserves timestamp of unchanged undated packets but rejects changed undated prices',()=>{
+ const url=new URL('../gold-site-signal-engine-v9.js',import.meta.url);let generated='';
+ const generator=fs.readFileSync(url,'utf8').replace("import fs from 'node:fs';",'').replaceAll('import.meta.url',JSON.stringify(url.href)).replace(/await import\(`\$\{runtimeUrl.href\}\?v=\$\{Date.now\(\)\}`\);/,'');
+ vm.runInNewContext(generator,{URL,fs:{readFileSync:fs.readFileSync,writeFileSync:(_url,value)=>{generated=value;}}});
+ const line=generated.split('\n').find(x=>x.startsWith('function ingestQuote('));
+ const state={};let now=1000000000000;const records=[];
+ const ctx={state,TV_SYMBOL:'OANDA:XAUUSD',Date:{now:()=>now},n:x=>x==null||!Number.isFinite(Number(x))?null:Number(x),freshQuote:(q,t)=>Number.isFinite(q.t)&&t-q.t<=20000,recordLive:(...a)=>records.push(a),console:{log(){}}};
+ vm.runInNewContext(line,ctx);
+ const send=v=>ctx.ingestQuote({p:[null,{v}]});
+ send({lp:3600,lp_time:now/1000});const original=state.quote.t;
+ now+=1000;send({lp:3600});assert.equal(state.quote.t,original);assert.equal(records.length,1);
+ send({lp:3601});assert.equal(Number.isFinite(state.quote.t),false);assert.equal(records.length,1);
+ now+=1000;send({lp:3601,lp_time:now/1000});assert.equal(state.quote.t,now);assert.equal(records.length,2);
+ assert.match(generated,/now-Math.max\(state.lastReconnectAttempt\|\|0,state.lastTrustedQuoteReceivedAt\|\|0,state.wsConnectedAt\|\|0\)>MAX_QUOTE_AGE_MS/);
+ assert.match(generated,/degraded:true,liveFeedFresh:false,timeframeCandles:\{M1:/);
+});

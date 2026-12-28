@@ -490,6 +490,32 @@ source=source.replace("if(!activityGate.allowNewEntry){state.lastEntryGuard={atM
 source=source.replace("if(!state.signal)maybeCreate(model,q,now);","if(!state.signal&&state.lastTerminal?.closedAtMs!==now)maybeCreate(model,q,now);");
 // Do not translate an undated quote into a fresh market observation.
 source=source.replace('parsed<=now+5000?parsed:now','parsed<=now+5000?parsed:NaN');
+
+// TradingView can send a partial LP update without lp_time. A same-price partial
+// packet cannot refresh provider time; retain the original timestamp. A changed
+// undated price remains explicitly stale. Give the existing connection time to
+// deliver a valid timestamp before reconnecting; never permit entries on stale data.
+{
+ const quoteAnchor="state.quote={price,bid:price,ask:price,t:stamp,provider:'TRADINGVIEW_OANDA_LP',degraded:false,symbol:TV_SYMBOL};";
+ if(!source.includes(quoteAnchor))throw new Error('quote integrity anchor missing');
+ source=source.replace(quoteAnchor,"if(rawT==null&&state.quote?.provider==='TRADINGVIEW_OANDA_LP'&&state.quote.price===price&&Number.isFinite(state.quote.t)){state.lastTvAt=now;return;}"+quoteAnchor);
+ const freshAnchor="if(freshQuote(state.quote,now))recordLive(price,stamp);";
+ if(!source.includes(freshAnchor))throw new Error('trusted quote timing anchor missing');
+ source=source.replace(freshAnchor,"if(freshQuote(state.quote,now)){state.lastTrustedQuoteReceivedAt=now;recordLive(price,stamp);}");
+ const openAnchor="ws.on('open',()=>{state.wsConnected=true;";
+ if(!source.includes(openAnchor))throw new Error('websocket open timing anchor missing');
+ source=source.replace(openAnchor,openAnchor+"state.wsConnectedAt=Date.now();");
+ const reconnectAnchor="if(now-(state.lastReconnectAttempt||0)>15000){";
+ if(!source.includes(reconnectAnchor))throw new Error('stale reconnect anchor missing');
+ source=source.replace(reconnectAnchor,"if(now-Math.max(state.lastReconnectAttempt||0,state.lastTrustedQuoteReceivedAt||0,state.wsConnectedAt||0)>MAX_QUOTE_AGE_MS){");
+ // Completed historical bars remain available for read-only analysis during a quote outage.
+ const frameMatch=source.match(/timeframeCandles:\{M1:completedTimeframeBars\(60000,now\).*?H4:completedTimeframeBars\(14400000,now\)\.slice\(-24\)\}/);
+ if(!frameMatch)throw new Error('historical candles snapshot anchor missing');
+ const frames=frameMatch[0];
+ source=source.replace("degraded:true,liveFeedFresh:false,quoteAgeMs:Number.isFinite(age)?age:null,price:n(q?.price)", "degraded:true,liveFeedFresh:false,"+frames+",quoteAgeMs:Number.isFinite(age)?age:null,price:n(q?.price)");
+ source=source.replace("degraded:true,liveFeedFresh:false,quoteAgeMs:Number.isFinite(age)?age:null,price:n(q?.price)", "degraded:true,liveFeedFresh:false,"+frames+",quoteAgeMs:Number.isFinite(age)?age:null,price:n(q?.price)");
+}
+
 // Explicitly record provider quote approximations, not actual Exness fills.
 source=source.replaceAll("priceProvider:q.provider,lockedTargets:true","priceProvider:q.provider,priceBasis:'OANDA_INDICATIVE_QUOTE_NOT_BROKER_FILL',lockedTargets:true");
 source=source.replaceAll("minConfidence:MIN_CONFIDENCE","minConfidence:0,scoreRole:'HEURISTIC_ADVISORY_ONLY'");
