@@ -4,7 +4,12 @@ const validSide = side => ['BUY', 'SELL'].includes(side);
 export function liquidityHuntSequence(bars, side, sweepCloseT, atrValue, spanMs=300000) {
   const blank={firstAny:null,firstMss:null,firstDisplacement:null,complete:false,completeAt:null,protectedSwing:null};
   if(!validSide(side)||!Number.isFinite(sweepCloseT))return blank;
-  const rows=bars.slice(-192),before=rows.filter(b=>b.t+spanMs<=sweepCloseT);
+  // Anchor the lookback to the sweep, not to the current time. A valid sweep can
+  // remain in context for hours; dropping its original swing after 192 new
+  // candles silently changes the historical result. Entry freshness is still
+  // enforced separately by the live engine.
+  const rows=bars.filter(b=>Number.isFinite(b.t)).sort((a,b)=>a.t-b.t);
+  const before=rows.filter(b=>b.t+spanMs<=sweepCloseT).slice(-192);
   // Two bars on either side confirm the swing using only evidence available at the sweep.
   let pivot=null;
   for(let i=2;i<before.length-2;i++){
